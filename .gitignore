@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.log
+e1_results.csv
+e1_*.csv
+*.xlsx
+.DS_Store
+.env

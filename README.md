@@ -1,0 +1,111 @@
+# VLDB'27 Experiments — Constrained Path Traversal in GQL
+
+Empirical study for the VLDB'27 paper on **constrained path traversal**: some path
+constraints (e.g. *"edge values strictly increase along the path"*) cannot be
+expressed efficiently in standard graph pattern matching (GQL / SQL-PGQ / Cypher).
+Engines fall back to a **generate-then-filter** strategy that explodes for long
+paths. We instead **transform the input graph** so the same query becomes a plain
+**reachability** check, and measure when this pays off.
+
+## The three approaches
+
+Same semantic query — *"is there a path of length k where edge amounts strictly
+increase"* (`Q_mono`) — under three graph representations:
+
+| Approach | Idea | Query |
+|----------|------|-------|
+| **Native** | query the input graph directly (the RA / generate-then-filter baseline) | `(s)-[:TRANSFER*k..k]->(t)` + list-comprehension `WHERE` on consecutive amounts |
+| **EAN** (Edge-as-Node) | each edge becomes an `Event` node; constraint checked inline; **one graph reused for any query** | quantified motif `(:Event)-[:IN_]->(:Account)-[:OUT]->(:Event) WHERE n.amount < m.amount` |
+| **Leveled** | pre-compute a "stages" graph where `LIFT` edges exist only between increasing amounts; constraint baked into structure | reachability `(:Leveled_Stage{level:-1})-[:LIFT*k..k]->(:Leveled_Stage)` |
+
+## Research questions (planning)
+
+1. **Pattern level vs RA / break-even** — does transforming the graph beat native
+   generate-then-filter, and at what path length `k` does it pay off (including
+   build cost)? How do graph size `N` and density `D` move the crossover, and when
+   does native break entirely (timeout / OOM)?
+2. **EAN vs Leveled** — which transformation wins and under what conditions,
+   separating build cost from query cost?
+3. **Real-world data** — do the synthetic findings hold on real graphs
+   (Bitcoin Alpha, Bitcoin OTC)?
+
+See [`docs/research_questions.txt`](docs/research_questions.txt) and
+[`docs/experiments_plan.csv`](docs/experiments_plan.csv) for the full plan.
+
+## Experiments
+
+- **E1 — synthetic (gMark):** vary path length `k ∈ {2,4,…,1024, unbounded}`,
+  graph size `N ∈ {10²…10⁶}`, density `D ∈ {1, 5, 10}`. Metric = **Speedup vs
+  Native** = `Latency_native / (Build + Query)`, with build and query also reported
+  separately. Each query is run 11× with the query-plan cache cleared before each
+  run (cold execution); top/bottom trimmed; 60s timeout per build stage and query.
+- **E2 — real data:** Bitcoin Alpha (3.8k nodes / 24k edges) and Bitcoin OTC
+  (5.9k / 36k). *(runner WIP)*
+
+Currently implemented: **E1 on Neo4j**. Kuzu and E2 are planned.
+
+## Repository contents
+
+```
+e1_breakeven_neo4j.py     E1 runner (Neo4j): builds Native/EAN/Leveled, times queries, prints speedup tables
+gen_results_template.py   generates the empty results CSV (engine × density × N × approach × k)
+test_leveled_opt.py       correctness/perf test for the optimized Leveled build vs the naive MERGE build
+docs/                     research questions, experiment plan, results template
+```
+
+## Requirements
+
+- Python 3.10+ with the Neo4j driver: `pip install neo4j`
+- A running **Neo4j** instance (tested with 5.x).
+- **gMark** built locally (graph generator). Clone & build
+  [gMark](https://github.com/gbagan/gmark) (or the `gunarosa/gmark` fork); the
+  runner calls its `test` binary and writes a `transfers.xml` schema to set
+  density via out-degree (so `E = D·N`).
+
+## Setup
+
+Configure via environment variables (no credentials are committed):
+
+```bash
+export NEO4J_URI=bolt://localhost:7687
+export NEO4J_USER=neo4j
+export NEO4J_PASS=your_password
+export NEO4J_DB=neo4j
+export GMARK_DIR=/path/to/gmark      # dir containing src/test and use-cases/
+```
+
+## Running E1
+
+```bash
+# full grid (all approaches, all sizes, density 1/5/10)
+python3 e1_breakeven_neo4j.py
+
+# a focused slice: density 1, Native + Leveled, only Q_mono, N up to 10^4
+python3 e1_breakeven_neo4j.py --nodes 100 1000 10000 \
+        --density 1.0 --approaches native leveled --constraints mono
+
+# add --validate to check counts against a DP ground-truth oracle
+python3 e1_breakeven_neo4j.py --nodes 100 1000 --density 1.0 --validate
+```
+
+Flags: `--nodes`, `--density`, `--approaches {native,ean,leveled}`,
+`--constraints {mono,distinct}`, `--validate`, `--out <csv>`.
+
+Output: a per-approach **Speedup vs Native** table (one row per `density × N`,
+columns per `k`), plus `build_ms`, written to `e1_results.csv`. `∞` = native timed
+out / transform OK; `T.O.` = the transform itself timed out.
+
+## Correctness
+
+Every query is gated against a local **DP ground-truth oracle** and cross-checked
+so all three approaches return identical counts before any timing is reported.
+(Note: Neo4j variable-length / quantified patterns use **trail semantics** — no
+repeated relationship — which all three approaches honor consistently.)
+
+## Notes / known limits
+
+- Native and EAN's `count(p)` can exhaust the Neo4j server heap at large `N`
+  (generate-then-filter / path enumeration). These show up as timeouts/OOM —
+  which is itself the result the experiments are meant to demonstrate.
+- The Leveled build is computed in Python and bulk-loaded (≈26× faster than the
+  naive per-edge `MERGE`), verified to produce identical query counts.

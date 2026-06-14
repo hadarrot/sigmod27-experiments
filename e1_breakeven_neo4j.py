@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""VLDB'27 E1 — Break-even point (Neo4j only).
+
+Three approaches, two query types, varying graph size |N| and density D.
+
+Query types (local consecutive-edge constraint on amounts along a length-k path):
+  Q_mono     : strictly increasing   (a_i  <  a_{i+1})
+  Q_distinct : consecutive distinct  (a_i <> a_{i+1})
+
+Approaches:
+  Native  : (s)-[:TRANSFER*k..k]->(t) + list-comprehension WHERE on consecutive amounts
+  EAN     : quantified motif (Account-Event-Account), WHERE on n.amount/m.amount
+  Leveled : reachability on a Leveled graph (constraint baked into LIFT edges)
+
+Native and EAN build one graph and just swap the WHERE operator. Leveled bakes the
+operator into structure, so it needs a separate build per query type.
+
+Metric = Speedup vs Native query latency:
+    Speedup_X = Latency_native_query / (BuildTime_X + Latency_X_query)
+Native pays no build (it queries the input graph directly), matching the paper.
+
+Timeouts: 60s per build stage and per query (Neo4j driver `timeout=`).
+Each query runs 3 times; we clear the query plan cache before every run
+(CALL db.clearQueryCaches()) and report the average cold-plan latency.
+
+Graph source: gMark (topology from a single-type financial schema; density D set
+via the schema out-distribution -> out-degree D, so E = D*|N|; amounts ~ U[1,1000]).
+"""
+import argparse
+import csv
+import glob
+import os
+import random
+import statistics
+import subprocess
+import time
+from collections import defaultdict
+
+from neo4j import GraphDatabase, basic_auth
+from neo4j.exceptions import Neo4jError
+
+# ---------------- config (override via environment) ----------------
+URI  = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
+USER = os.environ.get("NEO4J_USER", "neo4j")
+PASS = os.environ.get("NEO4J_PASS", "neo4j")
+DB   = os.environ.get("NEO4J_DB", "neo4j")
+TIMEOUT = 60          # seconds, per build stage and per query
+RUNS = 3              # measured runs per query (averaged)
+BATCH = 50000         # rows per write transaction
+
+N_VALUES = [100, 1000, 10000, 100000, 1000000]
+D_VALUES = [1.0, 5.0, 10.0]
+K_VALUES = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, "unbounded"]
+AMOUNT_MIN, AMOUNT_MAX = 1, 1000
+
+# constraint op per query type: (native/EAN comparison, leveled LIFT condition)
+CONSTRAINTS = {"mono": "<", "distinct": "<>"}
+
+GMARK_DIR = os.environ.get("GMARK_DIR") or os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "vldb26", "code", "old", "gmark"))
+
+TRANSFERS_XML = """<generator>
+  <graph><nodes>0</nodes></graph>
+  <predicates><size>1</size><alias symbol="0">transfer</alias></predicates>
+  <types><size>1</size><alias type="0">Account</alias></types>
+  <schema>
+    <source type="0">
+      <target type="0" symbol="0" multiplicity="*">
+        <indistribution type="uniform"><min>{d}</min><max>{d}</max></indistribution>
+        <outdistribution type="uniform"><min>{d}</min><max>{d}</max></outdistribution>
+      </target>
+    </source>
+  </schema>
+  <workload id="0" size="0"/>
+</generator>"""
+
+
+# ---------------- gMark graph source ----------------
+def generate_edges(n_nodes, density, seed=42):
+    """Generate via gMark: out-degree = round(density) -> E = density*N. Amounts ~ U[1,1000]."""
+    src = os.path.join(GMARK_DIR, "src")
+    play = os.path.join(GMARK_DIR, "demo", "play", "play-graph.txt")
+    schema = os.path.join(GMARK_DIR, "use-cases", "transfers.xml")
+    with open(schema, "w") as f:
+        f.write(TRANSFERS_XML.format(d=max(1, round(density))))
+    for old in glob.glob(play + "*"):
+        os.remove(old)
+    subprocess.run(["./test", "-c", "../use-cases/transfers.xml",
+                    "-g", "../demo/play/play-graph.txt",
+                    "-w", "../demo/play/play-workload.xml",
+                    "-r", "../demo/play", "-n", str(n_nodes)],
+                   cwd=src, check=True, capture_output=True)
+    rng = random.Random(seed * 1_000_003 + n_nodes * 31 + int(density * 10))
+    edges = []
+    for gf in sorted(glob.glob(play + "*")):
+        with open(gf) as fin:
+            for line in fin:
+                parts = line.split()
+                if len(parts) == 3:
+                    edges.append((int(parts[0]), int(parts[2]),
+                                  rng.randint(AMOUNT_MIN, AMOUNT_MAX)))
+    return edges
+
+
+# ---------------- ground truth (local DP) ----------------
+def dp_counts(edges, op, kmax):
+    cmp = (lambda a, b: b > a) if op == "<" else (lambda a, b: b != a)
+    out = {}
+    for i, (u, v, a) in enumerate(edges):
+        out.setdefault(u, []).append(i)
+    counts = {1: len(edges)}
+    dp = {i: 1 for i in range(len(edges))}
+    for k in range(2, kmax + 1):
+        ndp = {}
+        for i, (u, v, a) in enumerate(edges):
+            c = dp.get(i, 0)
+            if not c:
+                continue
+            for j in out.get(v, []):
+                if cmp(a, edges[j][2]):
+                    ndp[j] = ndp.get(j, 0) + c
+        dp = ndp
+        counts[k] = sum(dp.values())
+    return counts
+
+
+# ---------------- timeout-aware execution ----------------
+class TimedOut(Exception):
+    pass
+
+
+def _is_timeout(e):
+    s = str(e).lower()
+    return "timed out" in s or "timeout" in s or "termination" in s
+
+
+def write_stage(session, cypher, params=None, budget=TIMEOUT):
+    # Any engine error during a build stage (timeout, OOM, ...) => the build failed.
+    t0 = time.perf_counter()
+    try:
+        session.run(cypher, params or {}, timeout=budget).consume()
+    except Neo4jError:
+        raise TimedOut()
+    if time.perf_counter() - t0 > budget:
+        raise TimedOut()
+
+
+# ---------------- builders (batched) ----------------
+def reset_db(session):
+    session.run("MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS",
+                timeout=TIMEOUT).consume()
+
+
+def _accounts_and_rows(edges, with_eid=False):
+    nodes = sorted({x for u, v, _ in edges for x in (u, v)})
+    if with_eid:
+        rows = [{"s": u, "t": v, "a": a, "eid": i} for i, (u, v, a) in enumerate(edges)]
+    else:
+        rows = [{"s": u, "t": v, "a": a} for u, v, a in edges]
+    return nodes, rows
+
+
+def build_native(session, edges):
+    t0 = time.perf_counter()
+    nodes, rows = _accounts_and_rows(edges)
+    write_stage(session, "UNWIND $ids AS i CREATE (:Account {id:i})", {"ids": nodes})
+    for i in range(0, len(rows), BATCH):
+        write_stage(session,
+            "UNWIND $rows AS r MATCH (u:Account{id:r.s}),(v:Account{id:r.t}) "
+            "CREATE (u)-[:TRANSFER{amount:r.a}]->(v)", {"rows": rows[i:i + BATCH]})
+    return time.perf_counter() - t0
+
+
+def build_ean(session, edges):
+    t0 = time.perf_counter()
+    nodes, rows = _accounts_and_rows(edges, with_eid=True)
+    write_stage(session, "UNWIND $ids AS i CREATE (:EAN_Account {id:i})", {"ids": nodes})
+    for i in range(0, len(rows), BATCH):
+        write_stage(session,
+            "UNWIND $rows AS r MATCH (u:EAN_Account{id:r.s}),(v:EAN_Account{id:r.t}) "
+            "CREATE (u)-[:OUT]->(e:EAN_Event{id:r.eid,amount:r.a})-[:IN_]->(v)",
+            {"rows": rows[i:i + BATCH]})
+    return time.perf_counter() - t0
+
+
+def build_leveled(session, edges, lift_op):
+    """Build Leveled graph: compute stage nodes + deduped LIFT edges in Python,
+    then bulk CREATE against an indexed stage key. ~26x faster than per-edge MERGE,
+    verified to produce identical query counts. lift_op is '<' or '<>'."""
+    t0 = time.perf_counter()
+    incoming = defaultdict(set)
+    nodes = set()
+    for u, v, a in edges:
+        incoming[v].add(a)
+        nodes.add(u); nodes.add(v)
+
+    # stage nodes: level -1 for every account + each distinct incoming amount
+    stage_rows = [{"sid": f"{acc}:-1", "acc": acc, "lvl": -1} for acc in nodes]
+    for v, amts in incoming.items():
+        for j in amts:
+            stage_rows.append({"sid": f"{v}:{j}", "acc": v, "lvl": j})
+
+    # LIFT edges (deduped): for each transfer (u,v,j), each level ell of u with ell <op> j
+    cmp = (lambda ell, j: ell < j) if lift_op == "<" else (lambda ell, j: ell != j)
+    lift = set()
+    for u, v, j in edges:
+        for ell in ({-1} | incoming[u]):
+            if cmp(ell, j):
+                lift.add((f"{u}:{ell}", f"{v}:{j}"))
+    lift_rows = [{"a": a, "b": b} for a, b in lift]
+
+    write_stage(session, "CREATE CONSTRAINT ls_sid IF NOT EXISTS "
+                "FOR (s:Leveled_Stage) REQUIRE s.sid IS UNIQUE")
+    for i in range(0, len(stage_rows), BATCH):
+        write_stage(session,
+            "UNWIND $rows AS r CREATE (:Leveled_Stage {sid:r.sid, accId:r.acc, level:r.lvl})",
+            {"rows": stage_rows[i:i + BATCH]})
+    for i in range(0, len(lift_rows), BATCH):
+        write_stage(session,
+            "UNWIND $rows AS r MATCH (a:Leveled_Stage{sid:r.a}),(b:Leveled_Stage{sid:r.b}) "
+            "CREATE (a)-[:LIFT]->(b)", {"rows": lift_rows[i:i + BATCH]})
+    return time.perf_counter() - t0
+
+
+# ---------------- queries ----------------
+def q_native(k, op):
+    rng = "*" if k == "unbounded" else f"*{k}..{k}"
+    return (f"MATCH p = (s:Account)-[:TRANSFER{rng}]->(t:Account) "
+            "WITH [r IN relationships(p) | r.amount] AS amts "
+            f"WHERE ALL(i IN range(0, size(amts)-2) WHERE amts[i] {op} amts[i+1]) "
+            "RETURN count(*) AS rows")
+
+
+def q_ean(k, op):
+    motif = ("( (n:EAN_Event)-[:IN_]->(acc:EAN_Account)-[:OUT]->(m:EAN_Event) "
+             f"WHERE n.amount {op} m.amount )")
+    quant = "*" if k == "unbounded" else f"{{{k-1},{k-1}}}"
+    return (f"MATCH p = (s:EAN_Account)-[:OUT]->(first:EAN_Event) {motif}{quant} "
+            "RETURN count(p) AS rows")
+
+
+def q_leveled(k, op=None):
+    rng = "*" if k == "unbounded" else f"*{k}..{k}"
+    return (f"MATCH (start:Leveled_Stage {{level:-1}})-[:LIFT{rng}]->(end:Leveled_Stage) "
+            "RETURN count(*) AS rows")
+
+
+# ---------------- timed query: 3 cold runs ----------------
+def time_query(session, cypher):
+    times, count = [], None
+    for _ in range(RUNS):
+        try:
+            session.run("CALL db.clearQueryCaches()").consume()
+        except Neo4jError:
+            pass
+        try:
+            t0 = time.perf_counter()
+            rec = session.run(cypher, timeout=TIMEOUT).single()
+            dt = time.perf_counter() - t0
+        except Neo4jError:
+            # timeout, OOM, etc. -> this (approach, k) cell failed
+            return None, None
+        if dt > TIMEOUT:
+            return None, None
+        count = rec["rows"] if rec else 0
+        times.append(dt)
+    return statistics.mean(times), count
+
+
+# ---------------- per-config driver ----------------
+def run_config(driver, n, d, approaches, constraints, validate=False):
+    edges = generate_edges(n, d)
+    kmax = max(k for k in K_VALUES if isinstance(k, int))
+    gt = {c: dp_counts(edges, op, kmax) for c, op in constraints.items()} if validate else {}
+
+    # res[(approach, constraint)][k] = (avg_sec, count); build[(approach, constraint)] = sec
+    res, build = {}, {}
+
+    def fail(approach):
+        for c in constraints:
+            build[(approach, c)] = None
+            res[(approach, c)] = {k: (None, None) for k in K_VALUES}
+
+    with driver.session(database=DB) as s:
+        if "native" in approaches:           # one graph, all constraints
+            reset_db(s)
+            try:
+                b = build_native(s, edges)
+                for c, op in constraints.items():
+                    build[("native", c)] = b
+                    res[("native", c)] = {k: time_query(s, q_native(k, op)) for k in K_VALUES}
+            except TimedOut:
+                fail("native")
+
+        if "ean" in approaches:               # one graph, all constraints
+            reset_db(s)
+            try:
+                b = build_ean(s, edges)
+                for c, op in constraints.items():
+                    build[("ean", c)] = b
+                    res[("ean", c)] = {k: time_query(s, q_ean(k, op)) for k in K_VALUES}
+            except TimedOut:
+                fail("ean")
+
+        if "leveled" in approaches:            # separate graph per constraint
+            for c, op in constraints.items():
+                lift_op = "<" if op == "<" else "<>"
+                reset_db(s)
+                try:
+                    build[("leveled", c)] = build_leveled(s, edges, lift_op)
+                    res[("leveled", c)] = {k: time_query(s, q_leveled(k)) for k in K_VALUES}
+                except TimedOut:
+                    build[("leveled", c)] = None
+                    res[("leveled", c)] = {k: (None, None) for k in K_VALUES}
+        reset_db(s)
+
+    if validate and {"native", "ean", "leveled"} <= set(approaches):
+        # Gate: the 3 implementations must agree; mono also checked vs DP (trail semantics).
+        for c in constraints:
+            for k in K_VALUES:
+                vals = [res[(a, c)][k][1] for a in ("native", "ean", "leveled")]
+                eng = [v for v in vals if v is not None]
+                if len(set(eng)) > 1:
+                    print(f"    [val] {c} k={k} ENGINES DISAGREE: native/ean/leveled={vals}")
+                elif c == "mono" and isinstance(k, int) and eng and eng[0] != gt[c].get(k, 0):
+                    print(f"    [val] mono k={k} vs DP MISMATCH expect={gt[c].get(k,0)} got={eng[0]}")
+        print("    [val] 3-way agreement checked; mono also checked vs DP")
+
+    return res, build
+
+
+def speedup(nat_q, build_x, q_x):
+    if q_x is None or build_x is None:
+        return "T.O."
+    if nat_q is None:
+        return "∞"
+    denom = build_x + q_x
+    return nat_q / denom if denom > 0 else float("inf")
+
+
+def fmt(x):
+    return x if isinstance(x, str) else f"{x:.2f}"
+
+
+def fmt2(x):
+    return "T.O." if x is None else f"{x:.1f}"
+
+
+# ---------------- main ----------------
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--nodes", type=int, nargs="+", default=N_VALUES)
+    ap.add_argument("--density", type=float, nargs="+", default=D_VALUES)
+    ap.add_argument("--approaches", nargs="+", default=["native", "ean", "leveled"],
+                    choices=["native", "ean", "leveled"])
+    ap.add_argument("--constraints", nargs="+", default=list(CONSTRAINTS),
+                    choices=list(CONSTRAINTS))
+    ap.add_argument("--validate", action="store_true")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "e1_results.csv"))
+    args = ap.parse_args()
+
+    constraints = {c: CONSTRAINTS[c] for c in args.constraints}
+    report = [a for a in ("ean", "leveled") if a in args.approaches]  # rows we report
+    have_native = "native" in args.approaches
+
+    driver = GraphDatabase.driver(URI, auth=basic_auth(USER, PASS))
+    kcols = [str(k) for k in K_VALUES]
+    rows_csv = []
+
+    for d in args.density:
+        for n in args.nodes:
+            print(f"\n=== N={n}  D={d}  (E~{round(d*n)}) ===", flush=True)
+            t0 = time.perf_counter()
+            res, build = run_config(driver, n, d, args.approaches, constraints, validate=args.validate)
+            print("  builds(s): " + " ".join(
+                f"{a}/{c}={fmt2(build.get((a, c)))}"
+                for a in args.approaches for c in constraints)
+                + f" | wall {time.perf_counter()-t0:.0f}s", flush=True)
+            for c in constraints:
+                for approach in report:
+                    line = {"query": c, "density": d, "nodes": n, "approach": approach,
+                            "build_ms": fmt2(build.get((approach, c)))}
+                    for k in K_VALUES:
+                        nat_q = res[("native", c)][k][0] if have_native else None
+                        bx, qx = build.get((approach, c)), res[(approach, c)][k][0]
+                        line[str(k)] = fmt(speedup(nat_q, bx, qx))
+                    rows_csv.append(line)
+
+    with open(args.out, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["query", "density", "nodes", "approach", "build_ms"] + kcols)
+        for r in rows_csv:
+            w.writerow([r["query"], r["density"], r["nodes"], r["approach"], r["build_ms"]]
+                       + [r[k] for k in kcols])
+
+    for c in constraints:
+        for approach in report:
+            print(f"\n{'='*120}\nSPEEDUP vs Native — {approach.upper()} — Q_{c}  "
+                  f"(>1 = faster incl. build; ∞=native T.O.; T.O.=this approach T.O.)\n{'='*120}")
+            hdr = f"{'D':>5} {'N':>9} {'build_ms':>9} | " + " ".join(f"{k:>7}" for k in kcols)
+            print(hdr + "\n" + "-" * len(hdr))
+            for r in rows_csv:
+                if r["query"] == c and r["approach"] == approach:
+                    print(f"{r['density']:>5} {r['nodes']:>9} {r['build_ms']:>9} | "
+                          + " ".join(f"{r[k]:>7}" for k in kcols))
+    print(f"\nCSV written to {args.out}")
+    driver.close()
+
+
+if __name__ == "__main__":
+    main()

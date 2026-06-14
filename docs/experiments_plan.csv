@@ -1,0 +1,14 @@
+Experiment,Research Question,What it checks,Approaches compared,Engines,Query types,Independent variables (swept),Fixed parameters,Metrics measured,Output / how it answers
+E1 - Synthetic (gMark),RQ1 - Pattern level vs RA,Whether evaluating the constraint at the pattern level (graph transformation -> reachability) beats native generate-then-filter (RA) - including where native times out or runs out of memory,Native vs EAN and Leveled,Neo4j + Kuzu,Q_mono (<) and Q_distinct (<>),Path length k (2..1024 + unbounded),"Representative size & density",Query latency; timeout / OOM flag,Latency vs k: native explodes while transforms stay feasible -> transformation wins where native fails
+E1 - Synthetic (gMark),RQ2 - Break-even point & factors,The crossover path length where transformation (build + query) becomes faster than native - and how the factors move that point,Native vs EAN and Leveled,Neo4j + Kuzu,Q_mono (<) and Q_distinct (<>),Path length k; graph size N (10^2..10^6); density D (1/5/10); [motif complexity - OPEN decision],Constraint type,Speedup vs native (=1 is the crossover); max reachable k before timeout; build & query reported separately,Break-even point per N x D and the effect of each factor
+E1 - Synthetic (gMark),RQ3 - EAN vs Leveled,Which transformation is better and under what conditions - separating build cost from query cost; which gives fastest query before timeout,EAN vs Leveled (native as baseline),Neo4j + Kuzu,Q_mono (<) and Q_distinct (<>),Path length k; graph size N; density D,-,Build time; query time (separately); combined speedup,EAN vs Leveled across the full range (incl. regions where one beats native and the other does not yet)
+E2 - Real-world (Bitcoin),RQ4 - Real-world datasets,Whether the synthetic findings hold on real messy topologies,Native vs EAN and Leveled,Neo4j + Kuzu,Q_mono (<) and Q_distinct (<>),Path length k (2..1024 + unbounded),"Bitcoin Alpha (3.8k nodes / 24k edges); Bitcoin OTC (5.9k nodes / 36k edges)",Speedup vs native; build & query separately; timeout / OOM,Real-data result tables confirming (or qualifying) the synthetic conclusions
+,,,,,,,,,
+SETTINGS (all experiments),,,,,,,,,
+Approaches,"Native = generate-then-filter (RA); EAN = edge->node, query-independent; Leveled = stages graph, query-specific",,,,,,,,
+Engines,Neo4j + Kuzu (Kuzu added per reviewer: more stable),,,,,,,,
+Query types,Q_mono = strictly increasing (<); Q_distinct = consecutive distinct (<>),,,,,,,,
+Metric,Speedup = Latency_native / (Build + Query); build & query also reported separately,,,,,,,,
+Timeout,60s per build stage and 60s per query,,,,,,,,
+Runs,~11 runs; drop top/bottom 2; average; cache cleared before each run (cold execution),,,,,,,,
+Correctness,Every query validated vs ground-truth oracle + all 3 approaches must agree before timing,,,,,,,,
