@@ -6,3 +6,7 @@ e1_*.csv
 *.xlsx
 .DS_Store
 .env
+
+# but always keep committed results
+!results/
+!results/**
