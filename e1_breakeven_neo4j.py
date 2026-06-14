@@ -361,9 +361,17 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
 
 
 def speedup(nat_q, build_x, q_x):
-    if q_x is None or build_x is None:
+    # ∞        : native timed out, transform succeeded   -> transform wins
+    # T.O.     : transform timed out, native succeeded    -> transform loses
+    # T.O.both : BOTH native and transform timed out      -> neither works
+    # number   : both ran; speedup = native_q / (build + transform_q)
+    transform_failed = q_x is None or build_x is None
+    native_failed = nat_q is None
+    if transform_failed and native_failed:
+        return "T.O.both"
+    if transform_failed:
         return "T.O."
-    if nat_q is None:
+    if native_failed:
         return "∞"
     denom = build_x + q_x
     return nat_q / denom if denom > 0 else float("inf")
@@ -427,7 +435,8 @@ def main():
     for c in constraints:
         for approach in report:
             print(f"\n{'='*120}\nSPEEDUP vs Native — {approach.upper()} — Q_{c}  "
-                  f"(>1 = faster incl. build; ∞=native T.O.; T.O.=this approach T.O.)\n{'='*120}")
+                  f"(>1 = faster incl. build; ∞=native T.O. (transform wins); "
+                  f"T.O.=transform T.O. (native fine); T.O.both=both T.O.)\n{'='*120}")
             hdr = f"{'D':>5} {'N':>9} {'build_ms':>9} | " + " ".join(f"{k:>7}" for k in kcols)
             print(hdr + "\n" + "-" * len(hdr))
             for r in rows_csv:
