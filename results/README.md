@@ -47,3 +47,12 @@ Reproduce semantics, runs, and timeouts: see the top-level `README.md`.
 - **Notes:** the early-stop fired at N = 100000 (Native skipped `k = 1024` after two
   consecutive timeouts; logged in the `.log`). One transient defunct-connection error
   appeared at N = 100000 but the run recovered and completed.
+
+### `e1_neo4j_density1_N1e6.{csv,log}` — E1, Neo4j, density = 1, N = 10⁶
+
+Same setup as above, for the single largest size **N = 1,000,000** (run separately
+because the load is slow at this scale). Builds are real here (Native 27.5s, EAN 29.8s,
+Leveled 55.7s — at 1M the graph load is no longer instant). **Native times out from
+k = 128 onward**, so both transforms win (`∞`) for every k ≥ 128 including unbounded;
+below that Native's no-build edge keeps speedup < 1. Confirms the trend: the larger the
+graph, the earlier Native breaks. Command identical to above with `--nodes 1000000`.
