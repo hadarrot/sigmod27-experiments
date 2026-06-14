@@ -45,7 +45,6 @@ Currently implemented: **E1 on Neo4j**. Kuzu and E2 are planned.
 
 ```
 e1_breakeven_neo4j.py     E1 runner (Neo4j): builds Native/EAN/Leveled, times queries, prints speedup tables
-gen_results_template.py   generates the empty results CSV (engine × density × N × approach × k)
 test_leveled_opt.py       correctness/perf test for the optimized Leveled build vs the naive MERGE build
 ```
 
