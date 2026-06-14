@@ -29,9 +29,6 @@ increase"* (`Q_mono`) — under three graph representations:
 3. **Real-world data** — do the synthetic findings hold on real graphs
    (Bitcoin Alpha, Bitcoin OTC)?
 
-See [`docs/research_questions.txt`](docs/research_questions.txt) and
-[`docs/experiments_plan.csv`](docs/experiments_plan.csv) for the full plan.
-
 ## Experiments
 
 - **E1 — synthetic (gMark):** vary path length `k ∈ {2,4,…,1024, unbounded}`,
@@ -50,7 +47,6 @@ Currently implemented: **E1 on Neo4j**. Kuzu and E2 are planned.
 e1_breakeven_neo4j.py     E1 runner (Neo4j): builds Native/EAN/Leveled, times queries, prints speedup tables
 gen_results_template.py   generates the empty results CSV (engine × density × N × approach × k)
 test_leveled_opt.py       correctness/perf test for the optimized Leveled build vs the naive MERGE build
-docs/                     research questions, experiment plan, results template
 ```
 
 ## Requirements
