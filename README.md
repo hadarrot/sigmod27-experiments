@@ -97,6 +97,21 @@ so all three approaches return identical counts before any timing is reported.
 (Note: Neo4j variable-length / quantified patterns use **trail semantics** — no
 repeated relationship — which all three approaches honor consistently.)
 
+## Implementation notes
+
+- **Early-stop (skip) logic:** when two *consecutive* bounded path lengths `k`
+  both time out (60s), all remaining longer bounded `k` are marked as timeout
+  without running them — their generate-then-filter cost only grows with `k`. The
+  unbounded query is always measured (never skipped); the skip is tracked
+  independently per approach, and skipped cells are logged as `extrapolated-T.O.`
+- **Leveled graph build:** a *general, per-constraint* graph — **not** optimized
+  per query length `k`. One Leveled graph is materialized for the constraint (the
+  `LIFT`-edge rule encodes the operator, e.g. `<` for `Q_mono`) and reused across
+  all path lengths. A different constraint needs its own build. The build itself
+  is implementation-optimized: stage nodes + deduplicated `LIFT` edges are computed
+  in Python and bulk-`CREATE`d against an indexed key (~26× faster than the naive
+  per-edge `MERGE`, verified to give identical counts).
+
 ## Notes / known limits
 
 - Native and EAN's `count(p)` can exhaust the Neo4j server heap at large `N`

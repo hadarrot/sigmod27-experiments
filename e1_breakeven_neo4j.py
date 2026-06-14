@@ -37,7 +37,7 @@ import time
 from collections import defaultdict
 
 from neo4j import GraphDatabase, basic_auth
-from neo4j.exceptions import Neo4jError
+from neo4j.exceptions import Neo4jError, DriverError
 
 # ---------------- config (override via environment) ----------------
 URI  = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
@@ -135,11 +135,11 @@ def _is_timeout(e):
 
 
 def write_stage(session, cypher, params=None, budget=TIMEOUT):
-    # Any engine error during a build stage (timeout, OOM, ...) => the build failed.
+    # Any engine/driver error during a build stage (timeout, OOM, server death) => failed.
     t0 = time.perf_counter()
     try:
         session.run(cypher, params or {}, timeout=budget).consume()
-    except Neo4jError:
+    except (Neo4jError, DriverError):
         raise TimedOut()
     if time.perf_counter() - t0 > budget:
         raise TimedOut()
@@ -257,14 +257,38 @@ def time_query(session, cypher):
             t0 = time.perf_counter()
             rec = session.run(cypher, timeout=TIMEOUT).single()
             dt = time.perf_counter() - t0
-        except Neo4jError:
-            # timeout, OOM, etc. -> this (approach, k) cell failed
+        except (Neo4jError, DriverError):
+            # timeout, OOM, server death -> this (approach, k) cell failed
             return None, None
         if dt > TIMEOUT:
             return None, None
         count = rec["rows"] if rec else 0
         times.append(dt)
     return statistics.mean(times), count
+
+
+def sweep_k(session, qfn, label=""):
+    """Time qfn(k) over all K_VALUES with early-stop: once two CONSECUTIVE bounded k
+    both time out, mark every remaining bounded k as T.O. without running them
+    (their generate cost only grows with k). 'unbounded' is ALWAYS measured.
+    Skipped cells are logged as extrapolated-T.O. for transparency."""
+    out = {}
+    consec_to = 0
+    stopped = False
+    for k in K_VALUES:
+        if k == "unbounded":
+            out[k] = time_query(session, qfn(k))      # never skip unbounded
+            continue
+        if stopped:
+            out[k] = (None, None)                      # extrapolated T.O.
+            print(f"      [skip] {label} k={k}: extrapolated T.O. (2 consecutive timeouts)", flush=True)
+            continue
+        avg, cnt = time_query(session, qfn(k))
+        out[k] = (avg, cnt)
+        consec_to = consec_to + 1 if avg is None else 0
+        if consec_to >= 2:
+            stopped = True
+    return out
 
 
 # ---------------- per-config driver ----------------
@@ -281,38 +305,45 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
             build[(approach, c)] = None
             res[(approach, c)] = {k: (None, None) for k in K_VALUES}
 
+    broad = (TimedOut, Neo4jError, DriverError)
+
     with driver.session(database=DB) as s:
-        if "native" in approaches:           # one graph, all constraints
-            reset_db(s)
-            try:
-                b = build_native(s, edges)
-                for c, op in constraints.items():
-                    build[("native", c)] = b
-                    res[("native", c)] = {k: time_query(s, q_native(k, op)) for k in K_VALUES}
-            except TimedOut:
-                fail("native")
-
-        if "ean" in approaches:               # one graph, all constraints
-            reset_db(s)
-            try:
-                b = build_ean(s, edges)
-                for c, op in constraints.items():
-                    build[("ean", c)] = b
-                    res[("ean", c)] = {k: time_query(s, q_ean(k, op)) for k in K_VALUES}
-            except TimedOut:
-                fail("ean")
-
+        # Run the safe approaches first; Native (can OOM/kill the server) runs last,
+        # so a Native crash never costs us the Leveled/EAN results for this config.
         if "leveled" in approaches:            # separate graph per constraint
             for c, op in constraints.items():
                 lift_op = "<" if op == "<" else "<>"
-                reset_db(s)
                 try:
+                    reset_db(s)
                     build[("leveled", c)] = build_leveled(s, edges, lift_op)
-                    res[("leveled", c)] = {k: time_query(s, q_leveled(k)) for k in K_VALUES}
-                except TimedOut:
+                    res[("leveled", c)] = sweep_k(s, lambda k: q_leveled(k), f"leveled/{c}")
+                except broad:
                     build[("leveled", c)] = None
                     res[("leveled", c)] = {k: (None, None) for k in K_VALUES}
-        reset_db(s)
+
+        if "ean" in approaches:                # one graph, all constraints
+            try:
+                reset_db(s)
+                b = build_ean(s, edges)
+                for c, op in constraints.items():
+                    build[("ean", c)] = b
+                    res[("ean", c)] = sweep_k(s, lambda k, op=op: q_ean(k, op), f"ean/{c}")
+            except broad:
+                fail("ean")
+
+        if "native" in approaches:             # risky (can crash server) -> last
+            try:
+                reset_db(s)
+                b = build_native(s, edges)
+                for c, op in constraints.items():
+                    build[("native", c)] = b
+                    res[("native", c)] = sweep_k(s, lambda k, op=op: q_native(k, op), f"native/{c}")
+            except broad:
+                fail("native")
+        try:
+            reset_db(s)
+        except broad:
+            pass
 
     if validate and {"native", "ean", "leveled"} <= set(approaches):
         # Gate: the 3 implementations must agree; mono also checked vs DP (trail semantics).
