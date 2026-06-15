@@ -20,8 +20,9 @@ Metric = Speedup vs Native query latency:
 Native pays no build (it queries the input graph directly), matching the paper.
 
 Timeouts: 60s per build stage and per query (Neo4j driver `timeout=`).
-Each query runs 3 times; we clear the query plan cache before every run
-(CALL db.clearQueryCaches()) and report the average cold-plan latency.
+Each query runs 10 times cold (query plan cache cleared before every run); we report
+the trimmed mean (drop fastest + slowest, average the rest) and also keep the median
+and per-cell raw runtimes — so transforms retain their runtime even when Native times out.
 
 Graph source: gMark (topology from a single-type financial schema; density D set
 via the schema out-distribution -> out-degree D, so E = D*|N|; amounts ~ U[1,1000]).
@@ -45,7 +46,8 @@ USER = os.environ.get("NEO4J_USER", "neo4j")
 PASS = os.environ.get("NEO4J_PASS", "neo4j")
 DB   = os.environ.get("NEO4J_DB", "neo4j")
 TIMEOUT = 60          # seconds, per build stage and per query
-RUNS = 3              # measured runs per query (averaged)
+RUNS = 10             # measured runs per query
+TRIM = 1              # drop the TRIM fastest and TRIM slowest, then average (trimmed mean)
 BATCH = 50000         # rows per write transaction
 
 N_VALUES = [100, 1000, 10000, 100000, 1000000]
@@ -245,26 +247,36 @@ def q_leveled(k, op=None):
             "RETURN count(*) AS rows")
 
 
-# ---------------- timed query: 3 cold runs ----------------
+# ---------------- timed query: RUNS cold runs ----------------
+def trimmed_mean(times):
+    """Average after dropping the TRIM fastest and TRIM slowest (robust to outliers)."""
+    s = sorted(times)
+    if len(s) > 2 * TRIM:
+        s = s[TRIM:-TRIM]
+    return statistics.mean(s)
+
+
 def time_query(session, cypher):
+    """Run the query RUNS times cold (cache cleared each run). Returns
+    (trimmed_mean_sec, count, median_sec, all_times) or (None, None, None, []) on timeout.
+    A timeout is deterministic here, so we bail on the first one rather than burn RUNS*60s."""
     times, count = [], None
     for _ in range(RUNS):
         try:
             session.run("CALL db.clearQueryCaches()").consume()
-        except Neo4jError:
+        except (Neo4jError, DriverError):
             pass
         try:
             t0 = time.perf_counter()
             rec = session.run(cypher, timeout=TIMEOUT).single()
             dt = time.perf_counter() - t0
         except (Neo4jError, DriverError):
-            # timeout, OOM, server death -> this (approach, k) cell failed
-            return None, None
+            return None, None, None, []     # timeout / OOM / server death -> cell failed
         if dt > TIMEOUT:
-            return None, None
+            return None, None, None, []
         count = rec["rows"] if rec else 0
         times.append(dt)
-    return statistics.mean(times), count
+    return trimmed_mean(times), count, statistics.median(times), times
 
 
 def sweep_k(session, qfn, label=""):
@@ -280,12 +292,12 @@ def sweep_k(session, qfn, label=""):
             out[k] = time_query(session, qfn(k))      # never skip unbounded
             continue
         if stopped:
-            out[k] = (None, None)                      # extrapolated T.O.
+            out[k] = (None, None, None, [])            # extrapolated T.O.
             print(f"      [skip] {label} k={k}: extrapolated T.O. (2 consecutive timeouts)", flush=True)
             continue
-        avg, cnt = time_query(session, qfn(k))
-        out[k] = (avg, cnt)
-        consec_to = consec_to + 1 if avg is None else 0
+        res = time_query(session, qfn(k))
+        out[k] = res
+        consec_to = consec_to + 1 if res[0] is None else 0
         if consec_to >= 2:
             stopped = True
     return out
@@ -303,7 +315,7 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
     def fail(approach):
         for c in constraints:
             build[(approach, c)] = None
-            res[(approach, c)] = {k: (None, None) for k in K_VALUES}
+            res[(approach, c)] = {k: (None, None, None, []) for k in K_VALUES}
 
     broad = (TimedOut, Neo4jError, DriverError)
 
@@ -319,7 +331,7 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
                     res[("leveled", c)] = sweep_k(s, lambda k: q_leveled(k), f"leveled/{c}")
                 except broad:
                     build[("leveled", c)] = None
-                    res[("leveled", c)] = {k: (None, None) for k in K_VALUES}
+                    res[("leveled", c)] = {k: (None, None, None, []) for k in K_VALUES}
 
         if "ean" in approaches:                # one graph, all constraints
             try:
@@ -405,6 +417,10 @@ def main():
     driver = GraphDatabase.driver(URI, auth=basic_auth(USER, PASS))
     kcols = [str(k) for k in K_VALUES]
     rows_csv = []
+    raw_rows = []   # per (approach, k) build + query runtimes, kept even when native T.O.
+
+    def ms(x):
+        return "" if x is None else round(x * 1000, 2)
 
     for d in args.density:
         for n in args.nodes:
@@ -424,6 +440,14 @@ def main():
                         bx, qx = build.get((approach, c)), res[(approach, c)][k][0]
                         line[str(k)] = fmt(speedup(nat_q, bx, qx))
                     rows_csv.append(line)
+                # raw runtimes for EVERY approach (incl native), every k -> kept at ∞ cells
+                for approach in args.approaches:
+                    bsec = build.get((approach, c))
+                    for k in K_VALUES:
+                        qmean, cnt, qmed, _ = res[(approach, c)][k]
+                        raw_rows.append([c, d, n, approach, str(k), ms(bsec),
+                                         ms(qmean), ms(qmed), "" if cnt is None else cnt,
+                                         "T.O." if qmean is None else "ok"])
 
     with open(args.out, "w", newline="") as f:
         w = csv.writer(f)
@@ -431,6 +455,13 @@ def main():
         for r in rows_csv:
             w.writerow([r["query"], r["density"], r["nodes"], r["approach"], r["build_ms"]]
                        + [r[k] for k in kcols])
+
+    raw_path = args.out.replace(".csv", "_raw.csv")
+    with open(raw_path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["query", "density", "nodes", "approach", "k", "build_ms",
+                    "query_trimmed_mean_ms", "query_median_ms", "count", "status"])
+        w.writerows(raw_rows)
 
     for c in constraints:
         for approach in report:
@@ -443,7 +474,7 @@ def main():
                 if r["query"] == c and r["approach"] == approach:
                     print(f"{r['density']:>5} {r['nodes']:>9} {r['build_ms']:>9} | "
                           + " ".join(f"{r[k]:>7}" for k in kcols))
-    print(f"\nCSV written to {args.out}")
+    print(f"\nspeedup CSV : {args.out}\nraw CSV     : {raw_path}")
     driver.close()
 
 

@@ -34,8 +34,12 @@ increase"* (`Q_mono`) — under three graph representations:
 - **E1 — synthetic (gMark):** vary path length `k ∈ {2,4,…,1024, unbounded}`,
   graph size `N ∈ {10²…10⁶}`, density `D ∈ {1, 5, 10}`. Metric = **Speedup vs
   Native** = `Latency_native / (Build + Query)`, with build and query also reported
-  separately. Each query is run 11× with the query-plan cache cleared before each
-  run (cold execution); top/bottom trimmed; 60s timeout per build stage and query.
+  separately. Each query is run **10× cold** (query-plan cache cleared before each
+  run); the reported number is the **trimmed mean** (drop the fastest + slowest,
+  average the rest). 60s timeout per build stage and per query. A second `*_raw.csv`
+  keeps, for *every* approach and `k`, the trimmed mean **and median** query time plus
+  the build time — so the transforms retain their runtime even where Native times out
+  (the `∞` cells).
 - **E2 — real data:** Bitcoin Alpha (3.8k nodes / 24k edges) and Bitcoin OTC
   (5.9k / 36k). *(runner WIP)*
 
