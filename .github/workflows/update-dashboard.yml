@@ -1,0 +1,43 @@
+name: Update dashboard data
+
+# Regenerate the dashboard's data.js whenever results change, and push it to
+# the vldb27-dashboard repo. Requires a repo secret DASHBOARD_PAT with
+# contents:write on hadarrot/vldb27-dashboard.
+
+on:
+  push:
+    paths:
+      - "results/**"
+      - "tools/gen_dashboard_data.py"
+  workflow_dispatch: {}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout experiments
+        uses: actions/checkout@v4
+
+      - name: Generate data.js
+        run: python3 tools/gen_dashboard_data.py > /tmp/data.js
+
+      - name: Checkout dashboard
+        uses: actions/checkout@v4
+        with:
+          repository: hadarrot/vldb27-dashboard
+          token: ${{ secrets.DASHBOARD_PAT }}
+          path: dashboard
+
+      - name: Commit & push if changed
+        run: |
+          cp /tmp/data.js dashboard/data.js
+          cd dashboard
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.js
+          if git diff --cached --quiet; then
+            echo "No data change."
+          else
+            git commit -m "Auto-update dashboard data from results"
+            git push
+          fi
