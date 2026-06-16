@@ -444,10 +444,12 @@ def main():
                 for approach in args.approaches:
                     bsec = build.get((approach, c))
                     for k in K_VALUES:
-                        qmean, cnt, qmed, _ = res[(approach, c)][k]
+                        qmean, cnt, qmed, times = res[(approach, c)][k]
+                        # keep ALL individual run times (ms, ;-separated) for future re-analysis
+                        runs_ms = ";".join(f"{t*1000:.3f}" for t in (times or []))
                         raw_rows.append([c, d, n, approach, str(k), ms(bsec),
                                          ms(qmean), ms(qmed), "" if cnt is None else cnt,
-                                         "T.O." if qmean is None else "ok"])
+                                         "T.O." if qmean is None else "ok", runs_ms])
 
     with open(args.out, "w", newline="") as f:
         w = csv.writer(f)
@@ -460,7 +462,7 @@ def main():
     with open(raw_path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["query", "density", "nodes", "approach", "k", "build_ms",
-                    "query_trimmed_mean_ms", "query_median_ms", "count", "status"])
+                    "query_trimmed_mean_ms", "query_median_ms", "count", "status", "runs_ms"])
         w.writerows(raw_rows)
 
     for c in constraints:

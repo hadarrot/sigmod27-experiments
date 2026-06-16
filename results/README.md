@@ -43,7 +43,8 @@ Reproduce semantics, runs, and timeouts: see the top-level `README.md`.
   ```
 - **`...csv`** = speedup-vs-native table (one row per approach × N; `∞` = native T.O.).
   **`..._raw.csv`** = per (approach, k): `build_ms`, `query_trimmed_mean_ms`,
-  `query_median_ms`, `count`, `status` — so the transforms keep their runtime even at
+  `query_median_ms`, `count`, `status`, and `runs_ms` (all 10 individual run times, ms,
+  `;`-separated, for future re-analysis) — so the transforms keep their runtime even at
   the `∞` cells (e.g. at N = 100k the Leveled query is ~75–79 ms flat across *all* k,
   including unbounded).
 - **Headline:** Native breaks earlier the larger the graph — times out past `k = 512`
