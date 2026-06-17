@@ -549,12 +549,22 @@ def main():
                     line = {"query": c, "density": d, "nodes": n, "approach": approach,
                             "build_ms": "OOM" if (approach, c) in oom else fmt2(build.get((approach, c)))}
                     for k in K_VALUES:
+                        qx = res[(approach, c)][k][0]
                         nat_q = res[("native", c)][k][0] if have_native else None
-                        bx, qx = build.get((approach, c)), res[(approach, c)][k][0]
-                        lbl = fmt(speedup(nat_q, bx, qx))
-                        if (approach, c) in oom and lbl in ("T.O.", "T.O.both"):
-                            lbl = "OOM"          # transform ran out of memory (distinct from timeout)
-                        line[str(k)] = lbl
+                        # exact per-approach outcome: ok / T.O. / OOM
+                        ts = "ok" if qx is not None else ("OOM" if (approach, c) in oom else "T.O.")
+                        ns = ("ok" if nat_q is not None else
+                              ("OOM" if ("native", c) in oom else "T.O.")) if have_native else "ok"
+                        sh = {"T.O.": "TO", "OOM": "OOM"}
+                        if ts == "ok" and ns == "ok":
+                            denom = (build.get((approach, c)) or 0) + qx
+                            line[str(k)] = f"{nat_q/denom:.2f}" if denom > 0 else "inf"
+                        elif ts == "ok":
+                            line[str(k)] = "∞"                     # native failed, transform won
+                        elif ns == "ok":
+                            line[str(k)] = ts                      # transform failed, native fine
+                        else:                                      # both failed -> name both
+                            line[str(k)] = f"{sh[ts]}+{sh[ns]}"    # TO+TO / TO+OOM / OOM+TO / OOM+OOM
                     rows_csv.append(line)
                 # raw runtimes for EVERY approach (incl native), every k -> kept at ∞ cells
                 for approach in args.approaches:
@@ -586,8 +596,8 @@ def main():
     for c in constraints:
         for approach in report:
             print(f"\n{'='*120}\nSPEEDUP vs Native — {approach.upper()} — Q_{c}  "
-                  f"(>1 = faster incl. build; ∞=native T.O. (transform wins); "
-                  f"T.O.=transform T.O.; T.O.both=both T.O.; OOM=transform ran out of memory)\n{'='*120}")
+                  f"(number=speedup; ∞=native failed & transform won; T.O./OOM=transform timed out / OOM "
+                  f"(native fine); X+Y=BOTH failed e.g. TO+OOM. Exact per-approach status in *_raw.csv)\n{'='*120}")
             hdr = f"{'D':>5} {'N':>9} {'build_ms':>9} | " + " ".join(f"{k:>7}" for k in kcols)
             print(hdr + "\n" + "-" * len(hdr))
             for r in rows_csv:

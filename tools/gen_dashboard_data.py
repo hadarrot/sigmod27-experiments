@@ -36,7 +36,10 @@ def load_run(engine, d):
             ap, n = r["approach"], int(r["nodes"])
             for k in KS:
                 v = r.get(k, "")
-                sp[(ap, n, k)] = None if v in ("∞", "T.O.", "T.O.both", "OOM", "") else float(v)
+                try:                       # any non-numeric label (T.O., OOM, TO+OOM, ...) -> no data
+                    sp[(ap, n, k)] = float(v)
+                except (ValueError, TypeError):
+                    sp[(ap, n, k)] = None
 
     def by_n(d3):
         return {str(n): {"native": [d3.get(("native", n, k)) for k in KS],
