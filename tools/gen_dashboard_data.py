@@ -30,13 +30,14 @@ def load_run(engine, d):
             qmed[(ap, n, k)] = float(r["query_median_ms"]) if ok and r["query_median_ms"] else None
             build[(ap, n)] = float(r["build_ms"]) if r["build_ms"] and r["build_ms"] != "OOM" else None
 
-    sp = {}
+    sp, lbl = {}, {}
     with open(sp_file) as f:
         for r in csv.DictReader(f):
             ap, n = r["approach"], int(r["nodes"])
             for k in KS:
                 v = r.get(k, "")
-                try:                       # any non-numeric label (T.O., OOM, TO+OOM, ...) -> no data
+                lbl[(ap, n, k)] = v        # exact label (number / ∞ / T.O. / OOM / TO+OOM ...)
+                try:                       # any non-numeric label -> no finite speedup
                     sp[(ap, n, k)] = float(v)
                 except (ValueError, TypeError):
                     sp[(ap, n, k)] = None
@@ -60,6 +61,8 @@ def load_run(engine, d):
                              "leveled": [sp.get(("leveled", n, k)) for k in KS],
                              "native": [1.0 if qmean.get(("native", n, k)) is not None else None for k in KS]}
                     for n in NS},
+        "label": {str(n): {"EAN": [lbl.get(("ean", n, k), "") for k in KS],
+                           "leveled": [lbl.get(("leveled", n, k), "") for k in KS]} for n in NS},
         "build": {"native": [build.get(("native", n)) for n in NS],
                   "EAN": [build.get(("ean", n)) for n in NS],
                   "leveled": [build.get(("leveled", n)) for n in NS]},
