@@ -30,6 +30,7 @@ via the schema out-distribution -> out-degree D, so E = D*|N|; amounts ~ U[1,100
 import argparse
 import csv
 import glob
+import multiprocessing
 import os
 import random
 import statistics
@@ -196,6 +197,11 @@ def build_leveled(session, edges, lift_op):
         incoming[v].add(a)
         nodes.add(u); nodes.add(v)
 
+    # safety: the LIFT-edge set is ~sum_u (|levels(u)|) tuples; at extreme density+size this
+    # would exhaust Python memory. Fail the build gracefully (-> T.O.) instead of OOM-crashing.
+    if sum(len(incoming[u]) + 1 for u, v, _ in edges) > 30_000_000:
+        raise TimedOut()
+
     # stage nodes: level -1 for every account + each distinct incoming amount
     stage_rows = [{"sid": f"{acc}:-1", "acc": acc, "lvl": -1} for acc in nodes]
     for v, amts in incoming.items():
@@ -256,25 +262,74 @@ def trimmed_mean(times):
     return statistics.mean(s)
 
 
+def _query_worker(conn, cypher):
+    """Child process: own driver, run the query, send (elapsed_sec, count)."""
+    try:
+        drv = GraphDatabase.driver(URI, auth=basic_auth(USER, PASS))
+        with drv.session(database=DB) as s:
+            t0 = time.perf_counter()
+            rec = s.run(cypher).single()
+            dt = time.perf_counter() - t0
+            cnt = rec[0] if rec else 0
+        drv.close()
+        conn.send((dt, cnt))
+    except Exception as e:                  # noqa: BLE001
+        conn.send(("err", str(e)[:80]))
+    finally:
+        conn.close()
+
+
+def hard_query(cypher, budget=TIMEOUT):
+    """Run a query under a HARD wall-clock cap in a separate process. Returns
+    (elapsed_sec, count) or None on timeout/error. Terminating the child drops its Bolt
+    connection, which forces Neo4j to abort the runaway query — unlike the driver's soft
+    `timeout=`, which dense variable-length expansions can ignore (they never yield)."""
+    parent, child = multiprocessing.Pipe()
+    p = multiprocessing.Process(target=_query_worker, args=(child, cypher), daemon=True)
+    p.start()
+    child.close()
+    got = parent.poll(budget)
+    if got:
+        try:
+            res = parent.recv()
+        except EOFError:
+            res = None
+        p.join(3)
+        if isinstance(res, tuple) and len(res) == 2 and res[0] != "err":
+            return res
+        return None
+    p.terminate()                            # hard timeout -> kill the query
+    p.join(3)
+    return None
+
+
 def time_query(session, cypher):
-    """Run the query RUNS times cold (cache cleared each run). Returns
-    (trimmed_mean_sec, count, median_sec, all_times) or (None, None, None, []) on timeout.
-    A timeout is deterministic here, so we bail on the first one rather than burn RUNS*60s."""
+    """Run the query RUNS times cold (plan cache cleared each run) under a HARD per-run cap.
+    Returns (trimmed_mean_sec, count, median_sec, all_times) or (None,None,None,[]) on timeout.
+    Bail on the first timeout (cost is deterministic, so it would only time out again)."""
     times, count = [], None
-    for _ in range(RUNS):
+    for i in range(RUNS):
         try:
             session.run("CALL db.clearQueryCaches()").consume()
         except (Neo4jError, DriverError):
             pass
-        try:
-            t0 = time.perf_counter()
-            rec = session.run(cypher, timeout=TIMEOUT).single()
-            dt = time.perf_counter() - t0
-        except (Neo4jError, DriverError):
-            return None, None, None, []     # timeout / OOM / server death -> cell failed
-        if dt > TIMEOUT:
-            return None, None, None, []
-        count = rec["rows"] if rec else 0
+        if i == 0:
+            # first run under a HARD wall-clock cap (catches a true hang the soft timeout misses)
+            res = hard_query(cypher, TIMEOUT)
+            if res is None:
+                return None, None, None, []
+            dt, count = res
+        else:
+            # run 1 proved the query is tractable; measure the rest in-process (soft cap backstop)
+            try:
+                t0 = time.perf_counter()
+                rec = session.run(cypher, timeout=TIMEOUT).single()
+                dt = time.perf_counter() - t0
+            except (Neo4jError, DriverError):
+                return None, None, None, []
+            if dt > TIMEOUT:
+                return None, None, None, []
+            count = rec[0] if rec else 0
         times.append(dt)
     return trimmed_mean(times), count, statistics.median(times), times
 
