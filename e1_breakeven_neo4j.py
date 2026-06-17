@@ -197,11 +197,6 @@ def build_leveled(session, edges, lift_op):
         incoming[v].add(a)
         nodes.add(u); nodes.add(v)
 
-    # safety: the LIFT-edge set is ~sum_u (|levels(u)|) tuples; at extreme density+size this
-    # would exhaust Python memory. Fail the build gracefully (-> T.O.) instead of OOM-crashing.
-    if sum(len(incoming[u]) + 1 for u, v, _ in edges) > 30_000_000:
-        raise TimedOut()
-
     # stage nodes: level -1 for every account + each distinct incoming amount
     stage_rows = [{"sid": f"{acc}:-1", "acc": acc, "lvl": -1} for acc in nodes]
     for v, amts in incoming.items():
@@ -365,7 +360,7 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
     gt = {c: dp_counts(edges, op, kmax) for c, op in constraints.items()} if validate else {}
 
     # res[(approach, constraint)][k] = (avg_sec, count); build[(approach, constraint)] = sec
-    res, build = {}, {}
+    res, build, oom = {}, {}, set()   # oom = (approach, constraint) pairs that ran out of memory
 
     def fail(approach):
         for c in constraints:
@@ -377,6 +372,11 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
     with driver.session(database=DB) as s:
         # Run the safe approaches first; Native (can OOM/kill the server) runs last,
         # so a Native crash never costs us the Leveled/EAN results for this config.
+        def mark_failed(approach, cs):
+            for c in cs:
+                build[(approach, c)] = None
+                res[(approach, c)] = {k: (None, None, None, []) for k in K_VALUES}
+
         if "leveled" in approaches:            # separate graph per constraint
             for c, op in constraints.items():
                 lift_op = "<" if op == "<" else "<>"
@@ -384,9 +384,11 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
                     reset_db(s)
                     build[("leveled", c)] = build_leveled(s, edges, lift_op)
                     res[("leveled", c)] = sweep_k(s, lambda k: q_leveled(k), f"leveled/{c}")
+                except MemoryError:
+                    mark_failed("leveled", [c]); oom.add(("leveled", c))
+                    print(f"      [OOM] leveled/{c}: out of memory building the graph", flush=True)
                 except broad:
-                    build[("leveled", c)] = None
-                    res[("leveled", c)] = {k: (None, None, None, []) for k in K_VALUES}
+                    mark_failed("leveled", [c])
 
         if "ean" in approaches:                # one graph, all constraints
             try:
@@ -395,6 +397,9 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
                 for c, op in constraints.items():
                     build[("ean", c)] = b
                     res[("ean", c)] = sweep_k(s, lambda k, op=op: q_ean(k, op), f"ean/{c}")
+            except MemoryError:
+                mark_failed("ean", constraints); oom.update(("ean", c) for c in constraints)
+                print("      [OOM] ean: out of memory building the graph", flush=True)
             except broad:
                 fail("ean")
 
@@ -405,6 +410,9 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
                 for c, op in constraints.items():
                     build[("native", c)] = b
                     res[("native", c)] = sweep_k(s, lambda k, op=op: q_native(k, op), f"native/{c}")
+            except MemoryError:
+                mark_failed("native", constraints); oom.update(("native", c) for c in constraints)
+                print("      [OOM] native: out of memory building the graph", flush=True)
             except broad:
                 fail("native")
         try:
@@ -424,7 +432,7 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
                     print(f"    [val] mono k={k} vs DP MISMATCH expect={gt[c].get(k,0)} got={eng[0]}")
         print("    [val] 3-way agreement checked; mono also checked vs DP")
 
-    return res, build
+    return res, build, oom
 
 
 def speedup(nat_q, build_x, q_x):
@@ -481,30 +489,35 @@ def main():
         for n in args.nodes:
             print(f"\n=== N={n}  D={d}  (E~{round(d*n)}) ===", flush=True)
             t0 = time.perf_counter()
-            res, build = run_config(driver, n, d, args.approaches, constraints, validate=args.validate)
+            res, build, oom = run_config(driver, n, d, args.approaches, constraints, validate=args.validate)
             print("  builds(s): " + " ".join(
-                f"{a}/{c}={fmt2(build.get((a, c)))}"
+                f"{a}/{c}={'OOM' if (a,c) in oom else fmt2(build.get((a, c)))}"
                 for a in args.approaches for c in constraints)
                 + f" | wall {time.perf_counter()-t0:.0f}s", flush=True)
             for c in constraints:
                 for approach in report:
                     line = {"query": c, "density": d, "nodes": n, "approach": approach,
-                            "build_ms": fmt2(build.get((approach, c)))}
+                            "build_ms": "OOM" if (approach, c) in oom else fmt2(build.get((approach, c)))}
                     for k in K_VALUES:
                         nat_q = res[("native", c)][k][0] if have_native else None
                         bx, qx = build.get((approach, c)), res[(approach, c)][k][0]
-                        line[str(k)] = fmt(speedup(nat_q, bx, qx))
+                        lbl = fmt(speedup(nat_q, bx, qx))
+                        if (approach, c) in oom and lbl in ("T.O.", "T.O.both"):
+                            lbl = "OOM"          # transform ran out of memory (distinct from timeout)
+                        line[str(k)] = lbl
                     rows_csv.append(line)
                 # raw runtimes for EVERY approach (incl native), every k -> kept at ∞ cells
                 for approach in args.approaches:
                     bsec = build.get((approach, c))
+                    is_oom = (approach, c) in oom
                     for k in K_VALUES:
                         qmean, cnt, qmed, times = res[(approach, c)][k]
                         # keep ALL individual run times (ms, ;-separated) for future re-analysis
                         runs_ms = ";".join(f"{t*1000:.3f}" for t in (times or []))
-                        raw_rows.append([c, d, n, approach, str(k), ms(bsec),
+                        status = "ok" if qmean is not None else ("OOM" if is_oom else "T.O.")
+                        raw_rows.append([c, d, n, approach, str(k), "OOM" if is_oom else ms(bsec),
                                          ms(qmean), ms(qmed), "" if cnt is None else cnt,
-                                         "T.O." if qmean is None else "ok", runs_ms])
+                                         status, runs_ms])
 
     with open(args.out, "w", newline="") as f:
         w = csv.writer(f)
@@ -524,7 +537,7 @@ def main():
         for approach in report:
             print(f"\n{'='*120}\nSPEEDUP vs Native — {approach.upper()} — Q_{c}  "
                   f"(>1 = faster incl. build; ∞=native T.O. (transform wins); "
-                  f"T.O.=transform T.O. (native fine); T.O.both=both T.O.)\n{'='*120}")
+                  f"T.O.=transform T.O.; T.O.both=both T.O.; OOM=transform ran out of memory)\n{'='*120}")
             hdr = f"{'D':>5} {'N':>9} {'build_ms':>9} | " + " ".join(f"{k:>7}" for k in kcols)
             print(hdr + "\n" + "-" * len(hdr))
             for r in rows_csv:

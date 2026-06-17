@@ -28,7 +28,7 @@ def load_run(engine, d):
             ok = r["status"] == "ok" and r["query_trimmed_mean_ms"]
             qmean[(ap, n, k)] = float(r["query_trimmed_mean_ms"]) if ok else None
             qmed[(ap, n, k)] = float(r["query_median_ms"]) if ok and r["query_median_ms"] else None
-            build[(ap, n)] = float(r["build_ms"]) if r["build_ms"] else None
+            build[(ap, n)] = float(r["build_ms"]) if r["build_ms"] and r["build_ms"] != "OOM" else None
 
     sp = {}
     with open(sp_file) as f:
@@ -36,7 +36,7 @@ def load_run(engine, d):
             ap, n = r["approach"], int(r["nodes"])
             for k in KS:
                 v = r.get(k, "")
-                sp[(ap, n, k)] = None if v in ("∞", "T.O.", "T.O.both", "") else float(v)
+                sp[(ap, n, k)] = None if v in ("∞", "T.O.", "T.O.both", "OOM", "") else float(v)
 
     def by_n(d3):
         return {str(n): {"native": [d3.get(("native", n, k)) for k in KS],
