@@ -47,6 +47,7 @@ USER = os.environ.get("NEO4J_USER", "neo4j")
 PASS = os.environ.get("NEO4J_PASS", "neo4j")
 DB   = os.environ.get("NEO4J_DB", "neo4j")
 TIMEOUT = 60          # seconds, per build stage and per query
+BUILD_BUDGET = 1800   # seconds, generous wall-clock backstop for a whole build (not the per-stage cap)
 RUNS = 10             # measured runs per query
 TRIM = 1              # drop the TRIM fastest and TRIM slowest, then average (trimmed mean)
 BATCH = 50000         # rows per write transaction
@@ -298,6 +299,60 @@ def hard_query(cypher, budget=TIMEOUT):
     return None
 
 
+def _build_worker(conn, approach, n, d, lift_op):
+    """Child process: regenerate the same graph, reset DB, build it. Sends the build
+    time. Runs in its own process so a build OOM is contained (and detectable) rather
+    than killing the whole run."""
+    try:
+        edges = generate_edges(n, d)
+        drv = GraphDatabase.driver(URI, auth=basic_auth(USER, PASS))
+        with drv.session(database=DB) as s:
+            reset_db(s)
+            if approach == "native":
+                b = build_native(s, edges)
+            elif approach == "ean":
+                b = build_ean(s, edges)
+            else:
+                b = build_leveled(s, edges, lift_op)
+        drv.close()
+        conn.send(("ok", b))
+    except MemoryError:
+        conn.send(("oom",))
+    except (TimedOut, Neo4jError, DriverError) as e:
+        conn.send(("to", str(e)[:80]))
+    except Exception as e:                    # noqa: BLE001
+        conn.send(("to", str(e)[:80]))
+    finally:
+        conn.close()
+
+
+def hard_build(approach, n, d, lift_op=None, budget=BUILD_BUDGET):
+    """Build a graph in a subprocess so we control it: returns
+    ('ok', build_seconds) | ('oom',) | ('to',). An OS OOM-kill of the child (exit < 0)
+    is reported as OOM; a build-stage timeout / server error as T.O."""
+    parent, child = multiprocessing.Pipe()
+    p = multiprocessing.Process(target=_build_worker, args=(child, approach, n, d, lift_op), daemon=True)
+    p.start()
+    child.close()
+    if parent.poll(budget):
+        try:
+            res = parent.recv()
+        except EOFError:
+            res = None
+        p.join(5)
+        if res and res[0] == "ok":
+            return ("ok", res[1])
+        if res and res[0] == "oom":
+            return ("oom",)
+        if res and res[0] == "to":
+            return ("to",)
+        # child died without sending -> killed by the OS (OOM) most likely
+        return ("oom",) if (p.exitcode or 0) < 0 else ("to",)
+    p.terminate()                            # exceeded the generous backstop -> treat as T.O.
+    p.join(5)
+    return ("to",)
+
+
 def time_query(session, cypher):
     """Run the query RUNS times cold (plan cache cleared each run) under a HARD per-run cap.
     Returns (trimmed_mean_sec, count, median_sec, all_times) or (None,None,None,[]) on timeout.
@@ -355,66 +410,61 @@ def sweep_k(session, qfn, label=""):
 
 # ---------------- per-config driver ----------------
 def run_config(driver, n, d, approaches, constraints, validate=False):
-    edges = generate_edges(n, d)
     kmax = max(k for k in K_VALUES if isinstance(k, int))
-    gt = {c: dp_counts(edges, op, kmax) for c, op in constraints.items()} if validate else {}
+    if validate:
+        edges = generate_edges(n, d)              # only the main needs edges (for the DP oracle)
+        gt = {c: dp_counts(edges, op, kmax) for c, op in constraints.items()}
+    else:
+        gt = {}
 
     # res[(approach, constraint)][k] = (avg_sec, count); build[(approach, constraint)] = sec
     res, build, oom = {}, {}, set()   # oom = (approach, constraint) pairs that ran out of memory
+    broad = (TimedOut, Neo4jError, DriverError)
 
-    def fail(approach):
-        for c in constraints:
+    def mark_failed(approach, cs):
+        for c in cs:
             build[(approach, c)] = None
             res[(approach, c)] = {k: (None, None, None, []) for k in K_VALUES}
 
-    broad = (TimedOut, Neo4jError, DriverError)
+    def settle(approach, cs, r):
+        """Record the outcome of hard_build(); return True if it built OK."""
+        if r[0] == "ok":
+            for c in cs:
+                build[(approach, c)] = r[1]
+            return True
+        mark_failed(approach, cs)
+        if r[0] == "oom":
+            oom.update((approach, c) for c in cs)
+            print(f"      [OOM] {approach}: out of memory building the graph", flush=True)
+        return False
 
     with driver.session(database=DB) as s:
-        # Run the safe approaches first; Native (can OOM/kill the server) runs last,
-        # so a Native crash never costs us the Leveled/EAN results for this config.
-        def mark_failed(approach, cs):
-            for c in cs:
-                build[(approach, c)] = None
-                res[(approach, c)] = {k: (None, None, None, []) for k in K_VALUES}
-
+        # The build runs in its own subprocess (so an OOM/crash is controlled, not fatal);
+        # queries run here on the resulting graph. Native (riskiest) goes last.
         if "leveled" in approaches:            # separate graph per constraint
             for c, op in constraints.items():
                 lift_op = "<" if op == "<" else "<>"
-                try:
-                    reset_db(s)
-                    build[("leveled", c)] = build_leveled(s, edges, lift_op)
-                    res[("leveled", c)] = sweep_k(s, lambda k: q_leveled(k), f"leveled/{c}")
-                except MemoryError:
-                    mark_failed("leveled", [c]); oom.add(("leveled", c))
-                    print(f"      [OOM] leveled/{c}: out of memory building the graph", flush=True)
-                except broad:
-                    mark_failed("leveled", [c])
+                if settle("leveled", [c], hard_build("leveled", n, d, lift_op)):
+                    try:
+                        res[("leveled", c)] = sweep_k(s, lambda k: q_leveled(k), f"leveled/{c}")
+                    except broad:
+                        mark_failed("leveled", [c])
 
         if "ean" in approaches:                # one graph, all constraints
-            try:
-                reset_db(s)
-                b = build_ean(s, edges)
+            if settle("ean", list(constraints), hard_build("ean", n, d)):
                 for c, op in constraints.items():
-                    build[("ean", c)] = b
-                    res[("ean", c)] = sweep_k(s, lambda k, op=op: q_ean(k, op), f"ean/{c}")
-            except MemoryError:
-                mark_failed("ean", constraints); oom.update(("ean", c) for c in constraints)
-                print("      [OOM] ean: out of memory building the graph", flush=True)
-            except broad:
-                fail("ean")
+                    try:
+                        res[("ean", c)] = sweep_k(s, lambda k, op=op: q_ean(k, op), f"ean/{c}")
+                    except broad:
+                        mark_failed("ean", [c])
 
-        if "native" in approaches:             # risky (can crash server) -> last
-            try:
-                reset_db(s)
-                b = build_native(s, edges)
+        if "native" in approaches:             # riskiest query -> last
+            if settle("native", list(constraints), hard_build("native", n, d)):
                 for c, op in constraints.items():
-                    build[("native", c)] = b
-                    res[("native", c)] = sweep_k(s, lambda k, op=op: q_native(k, op), f"native/{c}")
-            except MemoryError:
-                mark_failed("native", constraints); oom.update(("native", c) for c in constraints)
-                print("      [OOM] native: out of memory building the graph", flush=True)
-            except broad:
-                fail("native")
+                    try:
+                        res[("native", c)] = sweep_k(s, lambda k, op=op: q_native(k, op), f"native/{c}")
+                    except broad:
+                        mark_failed("native", [c])
         try:
             reset_db(s)
         except broad:
