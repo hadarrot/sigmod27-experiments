@@ -1,0 +1,71 @@
+<html>
+<head>
+<script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
+<script type="text/javascript">
+google.charts.load('current', {packages:['corechart', 'bar']});
+google.charts.setOnLoadCallback(drawChart);
+function drawChart() {
+var data = google.visualization.arrayToDataTable([
+['Node type', 'Number of nodes'], 
+['researcher', 5000],
+['paper', 3000],
+['journal', 1000],
+['conference', 1000],
+['city', 100],
+]);
+var options = {
+vAxis: { logScale: true, baseline: 1 },
+title: 'Number of nodes by node type'
+};
+var chart = new google.visualization.ColumnChart(document.getElementById('hist11'));
+chart.draw(data, options);
+var data = google.visualization.arrayToDataTable([
+['Node type', 'Number of nodes'], 
+['researcher', 5000],
+['paper', 3000],
+['journal', 1000],
+['conference', 1000],
+['city', 100],
+]);
+var options = {
+vAxis: { logScale: true, baseline: 1 },
+title: 'Number of nodes by node type'
+};
+var chart = new google.visualization.ColumnChart(document.getElementById('hist12'));
+chart.draw(data, options);
+var data = google.visualization.arrayToDataTable([
+['Predicate type', 'Number of predicates'], 
+['authors', 0],
+['publishedIn', 0],
+['heldIn', 0],
+['extendedTo', 0],
+]);
+var options = {
+vAxis: { logScale: true, baseline: 1 },
+title: 'Number of predicates by type'
+};
+var chart = new google.visualization.ColumnChart(document.getElementById('hist21'));
+chart.draw(data, options);
+var data = google.visualization.arrayToDataTable([
+['Predicate type', 'Number of predicates'], 
+['authors', 7494],
+['publishedIn', 3000],
+['heldIn', 175],
+['extendedTo', 1513],
+]);
+var options = {
+vAxis: { logScale: true, baseline: 1 },
+title: 'Number of predicates by type'
+};
+var chart = new google.visualization.ColumnChart(document.getElementById('hist22'));
+chart.draw(data, options);
+}
+</script></head>
+<body>
+<table border="1">
+<tr><td>Size</td><td width="600">10000 nodes</td><td width="600">10100 nodes (12182 edges)</td></tr>
+<tr><td>Execution time</td><td></td><td>0.008 seconds</td></tr>
+<tr><td></td><td><div id="hist11"/></td><td><div id="hist12"/></td></tr>
+<tr><td></td><td><div id="hist21"/></td><td><div id="hist22"/></td></tr>
+</table>
+</body></html>

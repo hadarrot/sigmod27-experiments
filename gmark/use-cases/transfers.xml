@@ -1,0 +1,14 @@
+<generator>
+  <graph><nodes>0</nodes></graph>
+  <predicates><size>1</size><alias symbol="0">transfer</alias></predicates>
+  <types><size>1</size><alias type="0">Account</alias></types>
+  <schema>
+    <source type="0">
+      <target type="0" symbol="0" multiplicity="*">
+        <indistribution type="uniform"><min>1</min><max>1</max></indistribution>
+        <outdistribution type="uniform"><min>1</min><max>1</max></outdistribution>
+      </target>
+    </source>
+  </schema>
+  <workload id="0" size="0"/>
+</generator>

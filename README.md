@@ -53,24 +53,30 @@ increase"* (`Q_mono`) — under three graph representations:
   `*1..k` + `count(DISTINCT)` reachability form lets Neo4j prune the var-length
   expansion, which is exactly the Leveled transform's structural advantage.
 
-Currently implemented: **E1 on Neo4j** and **E2 on Neo4j**. Kuzu is planned.
+Currently implemented: **E1 on Neo4j + Kùzu** and **E2 on Neo4j**.
 
 ## Repository contents
 
 ```
 e1_breakeven_neo4j.py     E1 runner (Neo4j): builds Native/EAN/Leveled, times queries, prints speedup tables
+e1_breakeven_kuzu.py      E1 runner (Kùzu, embedded): same experiment & CSV format; reuses the Neo4j
+                          runner's generate_edges/dp_counts/grids (imports them — keep both files together)
 e2_realworld_neo4j.py     E2 runner (Neo4j): same machinery on real Bitcoin Alpha/OTC graphs
 test_leveled_opt.py       correctness/perf test for the optimized Leveled build vs the naive MERGE build
+gmark/                    bundled graph generator (source + arm64 `test` binary + use-cases); no external clone needed
 ```
 
 ## Requirements
 
-- Python 3.10+ with the Neo4j driver: `pip install neo4j`
-- A running **Neo4j** instance (tested with 5.x).
-- **gMark** built locally (graph generator). Clone & build
-  [gMark](https://github.com/gbagan/gmark) (or the `gunarosa/gmark` fork); the
-  runner calls its `test` binary and writes a `transfers.xml` schema to set
-  density via out-degree (so `E = D·N`).
+- Python 3.10+. For Neo4j: `pip install neo4j`. For Kùzu: `pip install kuzu`
+  (tested with 0.11.x). The Kùzu runner imports shared helpers from
+  `e1_breakeven_neo4j.py`, which `import`s the `neo4j` package at module load —
+  so `pip install neo4j` is needed even for a Kùzu-only run.
+- A running **Neo4j** instance (tested with 5.x) — only for the Neo4j runners.
+- **gMark** is **bundled** in `gmark/` (no external clone needed). It ships the
+  source + an arm64 `test` binary; on other platforms rebuild it with
+  `cd gmark/src && make`. The runner calls `test` and writes a `transfers.xml`
+  schema to set density via out-degree (so `E = D·N`).
 
 ## Setup
 
@@ -81,7 +87,7 @@ export NEO4J_URI=bolt://localhost:7687
 export NEO4J_USER=neo4j
 export NEO4J_PASS=your_password
 export NEO4J_DB=neo4j
-export GMARK_DIR=/path/to/gmark      # dir containing src/test and use-cases/
+export GMARK_DIR=$(pwd)/gmark         # the bundled generator (dir with src/test + use-cases/)
 ```
 
 ## Running E1
@@ -104,6 +110,30 @@ Flags: `--nodes`, `--density`, `--approaches {native,ean,leveled}`,
 Output: a per-approach **Speedup vs Native** table (one row per `density × N`,
 columns per `k`), plus `build_ms`, written to `e1_results.csv`. `∞` = native timed
 out / transform OK; `T.O.` = the transform itself timed out.
+
+## Running E1 on Kùzu
+
+Kùzu is embedded (no server). Only `GMARK_DIR` is needed — no Neo4j env vars.
+
+```bash
+pip install kuzu
+export GMARK_DIR=$(pwd)/gmark
+
+# one density at a time (results land in e1_kuzu.csv + e1_kuzu_raw.csv)
+GMARK_DIR=$(pwd)/gmark python3 e1_breakeven_kuzu.py --density 1
+GMARK_DIR=$(pwd)/gmark python3 e1_breakeven_kuzu.py --density 5 --validate
+```
+
+Same flags as the Neo4j runner (`--nodes`, `--density`, `--approaches`,
+`--constraints`, `--validate`, `--out`). Output CSV format is byte-identical to
+the Neo4j runner so both drop into `results/` and the dashboard.
+
+Engine-specific notes (all handled automatically by the script): Kùzu has **no
+Quantified Path Patterns**, so EAN is explicitly unrolled and only expressible
+for `k ≤ 8`; recursion is capped at 30 hops, so longer `k` is reached by chaining
+`TRAIL` segments; status tokens (`qTO`/`bTO`/`∞`/`X+Y`) match the Neo4j encoding;
+the Leveled build is bounded by `BUILD_BUDGET` (1800 s, same as Neo4j) so a
+pathological transform records `bTO` instead of hanging.
 
 ## Running E2
 
