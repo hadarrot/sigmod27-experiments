@@ -77,10 +77,80 @@ for e in ENGINES:
         if r is not None:
             runs[f"{e}|{d}"] = r
 
+
+# ---------------- E2 (real-world Bitcoin) ----------------
+E2_DATASETS = [("alpha", "Bitcoin Alpha"), ("otc", "Bitcoin OTC")]
+
+
+def load_e2(dataset, engine="neo4j"):
+    """One real-world dataset: same shape as an E1 N-slice (per-approach lists over
+    KS), so the dashboard can reuse the E1 line/heatmap renderers."""
+    sp_file = os.path.join(RES, f"e2_{engine}_{dataset}.csv")
+    raw_file = os.path.join(RES, f"e2_{engine}_{dataset}_raw.csv")
+    if not (os.path.exists(sp_file) and os.path.exists(raw_file)):
+        return None
+
+    qmean, qmed, build, nodes, edges = {}, {}, {}, None, None
+    with open(raw_file) as f:
+        for r in csv.DictReader(f):
+            ap, k = r["approach"], r["k"]
+            nodes, edges = int(r["nodes"]), int(r["edges"])
+            ok = r["status"] == "ok" and r["query_trimmed_mean_ms"]
+            qmean[(ap, k)] = float(r["query_trimmed_mean_ms"]) if ok else None
+            qmed[(ap, k)] = float(r["query_median_ms"]) if ok and r["query_median_ms"] else None
+            build[ap] = float(r["build_ms"]) if r["build_ms"] and r["build_ms"] != "OOM" else None
+
+    sp, lbl = {}, {}
+    with open(sp_file) as f:
+        for r in csv.DictReader(f):
+            ap = r["approach"]
+            for k in KS:
+                v = r.get(k, "")
+                lbl[(ap, k)] = v
+                try:
+                    sp[(ap, k)] = float(v)
+                except (ValueError, TypeError):
+                    sp[(ap, k)] = None
+
+    nat_to_k = None
+    for k in KS:
+        if qmean.get(("native", k)) is None:
+            nat_to_k = k
+            break
+
+    def lst(d2, ap):
+        return [d2.get((ap, k)) for k in KS]
+
+    return {
+        "nodes": nodes, "edges": edges,
+        "qmean": {"native": lst(qmean, "native"), "EAN": lst(qmean, "ean"), "leveled": lst(qmean, "leveled")},
+        "qmedian": {"native": lst(qmed, "native"), "EAN": lst(qmed, "ean"), "leveled": lst(qmed, "leveled")},
+        "speedup": {"EAN": lst(sp, "ean"), "leveled": lst(sp, "leveled"),
+                    "native": [1.0 if qmean.get(("native", k)) is not None else None for k in KS]},
+        "label": {"EAN": [lbl.get(("ean", k), "") for k in KS],
+                  "leveled": [lbl.get(("leveled", k), "") for k in KS]},
+        "build": {"native": build.get("native"), "EAN": build.get("ean"), "leveled": build.get("leveled")},
+        "nat_to_k": nat_to_k,
+    }
+
+
+btc_runs = {}
+btc_meta = []
+for key, name in E2_DATASETS:
+    r = load_e2(key)
+    if r is not None:
+        btc_runs[key] = r
+        btc_meta.append({"key": key, "name": name, "nodes": r["nodes"], "edges": r["edges"]})
+
+bitcoin = {"status": "done" if btc_runs else "todo",
+           "order": [m["key"] for m in btc_meta],
+           "meta": {m["key"]: m for m in btc_meta},
+           "runs": btc_runs,
+           "datasets": ["Bitcoin Alpha (3.8k / 24k)", "Bitcoin OTC (5.9k / 36k)"]}
+
 DATA = {
     "ks": KS, "ns": NS, "engines": ENGINES, "densities": DENSITIES,
     "runs": runs, "available": sorted(runs.keys()),
-    "bitcoin": {"datasets": ["Bitcoin Alpha (3.8k / 24k)", "Bitcoin OTC (5.9k / 36k)"],
-                "status": "todo"},
+    "bitcoin": bitcoin,
 }
 sys.stdout.write("const DATA=" + json.dumps(DATA) + ";\n")

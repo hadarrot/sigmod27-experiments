@@ -44,7 +44,14 @@ increase"* (`Q_mono`) — under three graph representations:
   (5.9k / 36k), the signed trust-rating networks from Kumar et al. 2016 (SNAP).
   Same 3 approaches, `Q_mono`, `k ∈ {2,…,1024, unbounded}` — does the synthetic
   E1 break-even story hold on real, messy topologies? The edge **rating**
-  (an integer in `[-10, +10]`) is the amount the constraint orders on.
+  (an integer in `[-10, +10]`) is the amount the constraint orders on. Unlike E1
+  (which *counts* the constrained paths), E2 measures **reachability** — the number
+  of distinct `(source, target)` account pairs joined by a strictly-increasing path
+  of length `1..k` — matching the vldb26 Bitcoin runs. Real Bitcoin has only ~20
+  distinct ratings but is dense, so the number of increasing *paths* explodes and
+  counting them times out for *every* approach (including Leveled); the cumulative
+  `*1..k` + `count(DISTINCT)` reachability form lets Neo4j prune the var-length
+  expansion, which is exactly the Leveled transform's structural advantage.
 
 Currently implemented: **E1 on Neo4j** and **E2 on Neo4j**. Kuzu is planned.
 
