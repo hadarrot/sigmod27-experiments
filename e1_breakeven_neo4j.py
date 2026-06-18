@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """VLDB'27 E1 — Break-even point (Neo4j only).
 
-Three approaches, two query types, varying graph size |N| and density D.
+Three approaches, one query type (monotonic), varying graph size |N| and density D.
 
-Query types (local consecutive-edge constraint on amounts along a length-k path):
-  Q_mono     : strictly increasing   (a_i  <  a_{i+1})
-  Q_distinct : consecutive distinct  (a_i <> a_{i+1})
+Query (local consecutive-edge constraint on amounts along a length-k path):
+  Q_mono : strictly increasing   (a_i  <  a_{i+1})
 
 Approaches:
   Native  : (s)-[:TRANSFER*k..k]->(t) + list-comprehension WHERE on consecutive amounts
   EAN     : quantified motif (Account-Event-Account), WHERE on n.amount/m.amount
   Leveled : reachability on a Leveled graph (constraint baked into LIFT edges)
 
-Native and EAN build one graph and just swap the WHERE operator. Leveled bakes the
-operator into structure, so it needs a separate build per query type.
+Native and EAN apply the strictly-increasing predicate in the WHERE clause; Leveled
+bakes the operator into the graph structure (the LIFT edges).
 
 Metric = Speedup vs Native query latency:
     Speedup_X = Latency_native_query / (BuildTime_X + Latency_X_query)
@@ -57,8 +56,8 @@ D_VALUES = [1.0, 5.0, 10.0]
 K_VALUES = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, "unbounded"]
 AMOUNT_MIN, AMOUNT_MAX = 1, 1000
 
-# constraint op per query type: (native/EAN comparison, leveled LIFT condition)
-CONSTRAINTS = {"mono": "<", "distinct": "<>"}
+# the single query type: strictly-increasing amounts along the path
+CONSTRAINTS = {"mono": "<"}
 
 GMARK_DIR = os.environ.get("GMARK_DIR") or os.path.abspath(os.path.join(
     os.path.dirname(__file__), "..", "vldb26", "code", "old", "gmark"))
@@ -108,7 +107,7 @@ def generate_edges(n_nodes, density, seed=42):
 
 # ---------------- ground truth (local DP) ----------------
 def dp_counts(edges, op, kmax):
-    cmp = (lambda a, b: b > a) if op == "<" else (lambda a, b: b != a)
+    cmp = lambda a, b: b > a                       # strictly increasing
     out = {}
     for i, (u, v, a) in enumerate(edges):
         out.setdefault(u, []).append(i)
@@ -190,7 +189,7 @@ def build_ean(session, edges):
 def build_leveled(session, edges, lift_op):
     """Build Leveled graph: compute stage nodes + deduped LIFT edges in Python,
     then bulk CREATE against an indexed stage key. ~26x faster than per-edge MERGE,
-    verified to produce identical query counts. lift_op is '<' or '<>'."""
+    verified to produce identical query counts. lift_op is '<' (strictly increasing)."""
     t0 = time.perf_counter()
     incoming = defaultdict(set)
     nodes = set()
@@ -198,14 +197,14 @@ def build_leveled(session, edges, lift_op):
         incoming[v].add(a)
         nodes.add(u); nodes.add(v)
 
-    # stage nodes: level -1 for every account + each distinct incoming amount
+    # stage nodes: level -1 for every account + each unique incoming amount
     stage_rows = [{"sid": f"{acc}:-1", "acc": acc, "lvl": -1} for acc in nodes]
     for v, amts in incoming.items():
         for j in amts:
             stage_rows.append({"sid": f"{v}:{j}", "acc": v, "lvl": j})
 
-    # LIFT edges (deduped): for each transfer (u,v,j), each level ell of u with ell <op> j
-    cmp = (lambda ell, j: ell < j) if lift_op == "<" else (lambda ell, j: ell != j)
+    # LIFT edges (deduped): for each transfer (u,v,j), each level ell of u with ell < j
+    cmp = lambda ell, j: ell < j                   # strictly increasing
     lift = set()
     for u, v, j in edges:
         for ell in ({-1} | incoming[u]):
@@ -443,7 +442,7 @@ def run_config(driver, n, d, approaches, constraints, validate=False):
         # queries run here on the resulting graph. Native (riskiest) goes last.
         if "leveled" in approaches:            # separate graph per constraint
             for c, op in constraints.items():
-                lift_op = "<" if op == "<" else "<>"
+                lift_op = "<"                       # strictly increasing
                 if settle("leveled", [c], hard_build("leveled", n, d, lift_op)):
                     try:
                         res[("leveled", c)] = sweep_k(s, lambda k: q_leveled(k), f"leveled/{c}")
@@ -535,6 +534,30 @@ def main():
     def ms(x):
         return "" if x is None else round(x * 1000, 2)
 
+    def write_outputs(out_path, kcols, rows_csv, raw_rows):
+        """Atomically (re)write the speedup + raw CSVs from everything accumulated so far.
+        Called after each N (checkpoint) and once at the end, so a crash/OOM mid-density
+        never loses completed N rows. Temp-file + os.replace => readers never see a
+        half-written file."""
+        tmp = out_path + ".tmp"
+        with open(tmp, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["query", "density", "nodes", "approach", "build_ms"] + kcols)
+            for r in rows_csv:
+                w.writerow([r["query"], r["density"], r["nodes"], r["approach"], r["build_ms"]]
+                           + [r[k] for k in kcols])
+        os.replace(tmp, out_path)
+
+        raw_path = out_path.replace(".csv", "_raw.csv")
+        rtmp = raw_path + ".tmp"
+        with open(rtmp, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["query", "density", "nodes", "approach", "k", "build_ms",
+                        "query_trimmed_mean_ms", "query_median_ms", "count", "status", "runs_ms"])
+            w.writerows(raw_rows)
+        os.replace(rtmp, raw_path)
+        return raw_path
+
     for d in args.density:
         for n in args.nodes:
             print(f"\n=== N={n}  D={d}  (E~{round(d*n)}) ===", flush=True)
@@ -548,23 +571,29 @@ def main():
                 for approach in report:
                     line = {"query": c, "density": d, "nodes": n, "approach": approach,
                             "build_ms": "OOM" if (approach, c) in oom else fmt2(build.get((approach, c)))}
+                    build_failed = build.get((approach, c)) is None   # build/materialize phase failed
                     for k in K_VALUES:
                         qx = res[(approach, c)][k][0]
                         nat_q = res[("native", c)][k][0] if have_native else None
-                        # exact per-approach outcome: ok / T.O. / OOM
-                        ts = "ok" if qx is not None else ("OOM" if (approach, c) in oom else "T.O.")
-                        ns = ("ok" if nat_q is not None else
-                              ("OOM" if ("native", c) in oom else "T.O.")) if have_native else "ok"
-                        sh = {"T.O.": "TO", "OOM": "OOM"}
-                        if ts == "ok" and ns == "ok":
+                        # transform outcome code (names the failing PHASE: b=build/transformation, q=query)
+                        if qx is not None:
+                            tcode = "ok"
+                        elif build_failed:
+                            tcode = "bOOM" if (approach, c) in oom else "bTO"
+                        else:
+                            tcode = "qTO"                          # built fine, the query timed out
+                        # native has no build phase -> ok / OOM / TO
+                        ncode = ("ok" if nat_q is not None else
+                                 ("OOM" if ("native", c) in oom else "TO")) if have_native else "ok"
+                        if tcode == "ok" and ncode == "ok":
                             denom = (build.get((approach, c)) or 0) + qx
                             line[str(k)] = f"{nat_q/denom:.2f}" if denom > 0 else "inf"
-                        elif ts == "ok":
+                        elif tcode == "ok":
                             line[str(k)] = "∞"                     # native failed, transform won
-                        elif ns == "ok":
-                            line[str(k)] = ts                      # transform failed, native fine
-                        else:                                      # both failed -> name both
-                            line[str(k)] = f"{sh[ts]}+{sh[ns]}"    # TO+TO / TO+OOM / OOM+TO / OOM+OOM
+                        elif ncode == "ok":
+                            line[str(k)] = tcode                   # transform failed, native fine
+                        else:                                      # both failed -> transform+native
+                            line[str(k)] = f"{tcode}+{ncode}"      # e.g. qTO+TO, bTO+TO, bOOM+TO
                     rows_csv.append(line)
                 # raw runtimes for EVERY approach (incl native), every k -> kept at ∞ cells
                 for approach in args.approaches:
@@ -578,20 +607,13 @@ def main():
                         raw_rows.append([c, d, n, approach, str(k), "OOM" if is_oom else ms(bsec),
                                          ms(qmean), ms(qmed), "" if cnt is None else cnt,
                                          status, runs_ms])
+            # checkpoint: persist everything completed so far (atomic) before moving to the
+            # next N, so a crash/OOM never loses finished rows and the dashboard can pick up
+            # partial results.
+            write_outputs(args.out, kcols, rows_csv, raw_rows)
+            print(f"  [checkpoint] wrote results through N={n} D={d}", flush=True)
 
-    with open(args.out, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["query", "density", "nodes", "approach", "build_ms"] + kcols)
-        for r in rows_csv:
-            w.writerow([r["query"], r["density"], r["nodes"], r["approach"], r["build_ms"]]
-                       + [r[k] for k in kcols])
-
-    raw_path = args.out.replace(".csv", "_raw.csv")
-    with open(raw_path, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["query", "density", "nodes", "approach", "k", "build_ms",
-                    "query_trimmed_mean_ms", "query_median_ms", "count", "status", "runs_ms"])
-        w.writerows(raw_rows)
+    raw_path = write_outputs(args.out, kcols, rows_csv, raw_rows)
 
     for c in constraints:
         for approach in report:

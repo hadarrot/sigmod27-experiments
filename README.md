@@ -41,14 +41,18 @@ increase"* (`Q_mono`) — under three graph representations:
   the build time — so the transforms retain their runtime even where Native times out
   (the `∞` cells).
 - **E2 — real data:** Bitcoin Alpha (3.8k nodes / 24k edges) and Bitcoin OTC
-  (5.9k / 36k). *(runner WIP)*
+  (5.9k / 36k), the signed trust-rating networks from Kumar et al. 2016 (SNAP).
+  Same 3 approaches, `Q_mono`, `k ∈ {2,…,1024, unbounded}` — does the synthetic
+  E1 break-even story hold on real, messy topologies? The edge **rating**
+  (an integer in `[-10, +10]`) is the amount the constraint orders on.
 
-Currently implemented: **E1 on Neo4j**. Kuzu and E2 are planned.
+Currently implemented: **E1 on Neo4j** and **E2 on Neo4j**. Kuzu is planned.
 
 ## Repository contents
 
 ```
 e1_breakeven_neo4j.py     E1 runner (Neo4j): builds Native/EAN/Leveled, times queries, prints speedup tables
+e2_realworld_neo4j.py     E2 runner (Neo4j): same machinery on real Bitcoin Alpha/OTC graphs
 test_leveled_opt.py       correctness/perf test for the optimized Leveled build vs the naive MERGE build
 ```
 
@@ -88,11 +92,36 @@ python3 e1_breakeven_neo4j.py --nodes 100 1000 --density 1.0 --validate
 ```
 
 Flags: `--nodes`, `--density`, `--approaches {native,ean,leveled}`,
-`--constraints {mono,distinct}`, `--validate`, `--out <csv>`.
+`--constraints {mono}` (monotonic only), `--validate`, `--out <csv>`.
 
 Output: a per-approach **Speedup vs Native** table (one row per `density × N`,
 columns per `k`), plus `build_ms`, written to `e1_results.csv`. `∞` = native timed
 out / transform OK; `T.O.` = the transform itself timed out.
+
+## Running E2
+
+E2 needs no gMark — it downloads the SNAP Bitcoin datasets on first run (cached
+under `$BITCOIN_CACHE`, default a temp dir) and parses the edge rating as the amount.
+Only the Neo4j env vars are required.
+
+```bash
+export NEO4J_URI=bolt://localhost:7687 NEO4J_USER=neo4j NEO4J_PASS=*** NEO4J_DB=neo4j
+
+# both datasets, all approaches, Q_mono
+python3 e2_realworld_neo4j.py
+
+# just Bitcoin Alpha, Native + Leveled, validate counts against the DP oracle
+python3 e2_realworld_neo4j.py --datasets alpha --approaches native leveled --validate
+```
+
+Flags: `--datasets {alpha,otc}`, `--approaches {native,ean,leveled}`,
+`--constraints {mono}`, `--validate`, `--out-dir <dir>`.
+
+Output: one speedup table + one `_raw.csv` **per dataset** —
+`results/e2_neo4j_{alpha,otc}.csv` (+ `..._raw.csv`) — same columns and status
+tokens as E1 (`∞` / `T.O.` / `X+Y`), with `nodes`/`edges` in place of `density`/`N`.
+Because real ratings are negative-inclusive, the Leveled start-sentinel sits at
+`level = -100` (below any rating), not E1's `-1`.
 
 ## Correctness
 
