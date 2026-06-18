@@ -3,8 +3,8 @@ mono,10.0,100,ean,0.1,0.13,5.88,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qT
 mono,10.0,100,leveled,0.1,0.17,7.25,∞,∞,∞,∞,∞,∞,∞,qTO+TO,∞
 mono,10.0,1000,ean,0.1,0.80,38.23,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
 mono,10.0,1000,leveled,0.1,0.69,23.85,∞,∞,∞,∞,∞,∞,∞,qTO+TO,∞
-mono,10.0,10000,ean,0.4,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
-mono,10.0,10000,leveled,0.9,∞,∞,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
+mono,10.0,10000,ean,0.3,3.18,∞,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
+mono,10.0,10000,leveled,0.7,1.11,∞,∞,∞,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
 mono,10.0,100000,ean,1.7,5.14,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
 mono,10.0,100000,leveled,7.1,1.00,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
 mono,10.0,1000000,ean,21.5,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
