@@ -567,24 +567,32 @@ def main():
         for c in constraints:
             for approach in report:
                 line = {"query": c, "approach": approach,
-                        "build_ms": "OOM" if (approach, c) in oom else fmt2(build.get((approach, c)))}
+                        "build_ms": "OOM" if (approach, c) in oom else ms(build.get((approach, c)))}
                 for k in K_VALUES:
                     qx = res[(approach, c)][k][0]
                     nat_q = res[("native", c)][k][0] if have_native else None
-                    # exact per-approach outcome: ok / T.O. / OOM
-                    ts = "ok" if qx is not None else ("OOM" if (approach, c) in oom else "T.O.")
-                    ns = ("ok" if nat_q is not None else
-                          ("OOM" if ("native", c) in oom else "T.O.")) if have_native else "ok"
-                    sh = {"T.O.": "TO", "OOM": "OOM"}
-                    if ts == "ok" and ns == "ok":
+                    is_oom = (approach, c) in oom
+                    build_failed = build.get((approach, c)) is None
+                    # phase-aware transform-failure code (matches E1 vocabulary):
+                    #   build (transformation) failed -> bTO / bOOM ; query failed -> qTO / qOOM
+                    if qx is not None:
+                        tcode = "ok"
+                    elif build_failed:
+                        tcode = "bOOM" if is_oom else "bTO"
+                    else:
+                        tcode = "qOOM" if is_oom else "qTO"
+                    # native pays no build, so its failure is always a query timeout/OOM
+                    ncode = ("ok" if nat_q is not None else
+                             ("OOM" if ("native", c) in oom else "TO")) if have_native else "ok"
+                    if tcode == "ok" and ncode == "ok":
                         denom = (build.get((approach, c)) or 0) + qx
                         line[str(k)] = f"{nat_q/denom:.2f}" if denom > 0 else "inf"
-                    elif ts == "ok":
+                    elif tcode == "ok":
                         line[str(k)] = "∞"                     # native failed, transform won
-                    elif ns == "ok":
-                        line[str(k)] = ts                      # transform failed, native fine
-                    else:                                      # both failed -> name both
-                        line[str(k)] = f"{sh[ts]}+{sh[ns]}"    # TO+TO / TO+OOM / OOM+TO / OOM+OOM
+                    elif ncode == "ok":
+                        line[str(k)] = tcode                   # transform failed, native fine (qTO/bTO/...)
+                    else:                                      # both failed -> name both, native side last
+                        line[str(k)] = f"{tcode}+{ncode}"      # e.g. qTO+TO / bTO+TO / qTO+OOM
                 rows_csv.append(line)
             # raw runtimes for EVERY approach (incl native), every k -> kept at ∞ cells
             for approach in args.approaches:
