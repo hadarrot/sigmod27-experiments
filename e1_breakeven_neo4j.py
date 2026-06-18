@@ -59,8 +59,8 @@ AMOUNT_MIN, AMOUNT_MAX = 1, 1000
 # the single query type: strictly-increasing amounts along the path
 CONSTRAINTS = {"mono": "<"}
 
-GMARK_DIR = os.environ.get("GMARK_DIR") or os.path.abspath(os.path.join(
-    os.path.dirname(__file__), "..", "vldb26", "code", "old", "gmark"))
+GMARK_DIR = os.environ.get("GMARK_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "gmark")   # bundled in-repo (self-contained)
 
 TRANSFERS_XML = """<generator>
   <graph><nodes>0</nodes></graph>

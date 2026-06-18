@@ -47,7 +47,7 @@ increase"* (`Q_mono`) — under three graph representations:
   (an integer in `[-10, +10]`) is the amount the constraint orders on. Unlike E1
   (which *counts* the constrained paths), E2 measures **reachability** — the number
   of distinct `(source, target)` account pairs joined by a strictly-increasing path
-  of length `1..k` — matching the vldb26 Bitcoin runs. Real Bitcoin has only ~20
+  of length `1..k`. Real Bitcoin has only ~20
   distinct ratings but is dense, so the number of increasing *paths* explodes and
   counting them times out for *every* approach (including Leveled); the cumulative
   `*1..k` + `count(DISTINCT)` reachability form lets Neo4j prune the var-length

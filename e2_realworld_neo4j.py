@@ -8,8 +8,8 @@ Same break-even study as E1, but on real graphs instead of gMark synthetic:
 
 Query type (Q_mono): REACHABILITY under a strictly-increasing edge constraint —
 "how many distinct (source, target) account pairs are joined by a strictly-increasing
-path of length 1..k?". This matches the vldb26 Bitcoin runs (count distinct reachable
-targets), NOT E1's exact-length path COUNT: real Bitcoin has only ~20 distinct rating
+path of length 1..k?". This is reachability (count distinct reachable targets),
+NOT E1's exact-length path COUNT: real Bitcoin has only ~20 distinct rating
 values but is dense, so the number of increasing *paths* explodes (counting them times
 out for every approach, including Leveled). Reachability with `*1..k` + count(DISTINCT)
 lets Neo4j prune the var-length expansion (it stops at already-seen endpoints) — which
