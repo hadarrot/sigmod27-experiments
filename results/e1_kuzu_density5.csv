@@ -1,0 +1,11 @@
+query,density,nodes,approach,build_ms,2,4,8,16,32,64,128,256,512,1024,unbounded
+mono,5.0,100,ean,0.1,0.06,0.51,279.78,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both
+mono,5.0,100,leveled,0.1,0.06,0.55,431.68,∞,∞,∞,∞,∞,∞,T.O.both,∞
+mono,5.0,1000,ean,0.1,0.48,5.73,∞,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both
+mono,5.0,1000,leveled,0.2,0.25,3.17,∞,∞,∞,∞,∞,∞,∞,T.O.both,∞
+mono,5.0,10000,ean,0.2,2.34,18.65,∞,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both
+mono,5.0,10000,leveled,0.5,0.69,7.52,∞,∞,∞,∞,∞,∞,∞,T.O.both,∞
+mono,5.0,100000,ean,1.1,4.11,∞,∞,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both
+mono,5.0,100000,leveled,4.7,0.75,∞,∞,∞,∞,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,∞
+mono,5.0,1000000,ean,16.4,∞,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both
+mono,5.0,1000000,leveled,97.8,∞,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both,T.O.both
