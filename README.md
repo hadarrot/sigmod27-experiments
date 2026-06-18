@@ -90,6 +90,31 @@ export NEO4J_DB=neo4j
 export GMARK_DIR=$(pwd)/gmark         # the bundled generator (dir with src/test + use-cases/)
 ```
 
+## ⚠️ Keep the machine awake (`caffeinate`)
+
+**Always run these experiments with the machine prevented from sleeping** — on a
+laptop especially. Query timeouts are measured in **wall-clock time, which keeps
+counting while the machine sleeps**, but the timer used to *record* a query's
+runtime pauses during sleep. So if the host sleeps (or idle-sleeps on battery)
+while a query is running, that query is **falsely killed at the 60 s cap** even
+though it would have finished in a second or two — producing **spurious `T.O.`
+cells and noisy speedups**. This bites any query slow enough to straddle a sleep
+boundary; faster ones finish inside an awake window and look fine, so the
+corruption is easy to miss.
+
+On macOS, wrap every run so sleep is blocked until the experiment process exits:
+
+```bash
+# start the run in the background, then pin the Mac awake until it finishes
+python3 e1_breakeven_kuzu.py --density 10 & RUN=$!
+caffeinate -dimsu -w "$RUN"        # -w waits for that PID, releases automatically
+wait "$RUN"
+```
+
+Also **keep the lid open** (clamshell forces sleep regardless of `caffeinate`)
+and ideally **stay on AC power**. This applies to **all** vldb27 runners — Neo4j
+and Kùzu, E1 and E2 — anything whose results depend on timing.
+
 ## Running E1
 
 ```bash
