@@ -133,8 +133,10 @@ Flags: `--nodes`, `--density`, `--approaches {native,ean,leveled}`,
 `--constraints {mono}` (monotonic only), `--validate`, `--out <csv>`.
 
 Output: a per-approach **Speedup vs Native** table (one row per `density × N`,
-columns per `k`), plus `build_ms`, written to `e1_results.csv`. `∞` = native timed
-out / transform OK; `T.O.` = the transform itself timed out.
+columns per `k`), plus `build_ms`. Cell grammar: a **number** = speedup; `∞` = native
+timed out while the transform succeeded; `qTO`/`bTO` = the transform's **query**/**build**
+timed out (native was fine); `X+Y` = **both** failed (e.g. `qTO+TO`). Exact per-approach
+status is in the matching `*_raw.csv`.
 
 ## Running E1 on Kùzu
 

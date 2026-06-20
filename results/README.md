@@ -1,7 +1,8 @@
 # Results
 
 Raw outputs of the experiment runs. Each run has a `.csv` (the speedup table) and a
-`.log` (full console output: builds, skips, the printed tables).
+`..._raw.csv` (per-cell build/query times + counts); some runs also include a `.log`
+(full console output: builds, skips, the printed tables).
 
 ## How to read the CSV
 
@@ -12,7 +13,9 @@ Columns: `query, density, nodes, approach, build_ms, <one column per k>, unbound
   native; `< 1` means native still wins at that `k`.
 - `∞` = **native timed out** (>60s) while the transform succeeded — the transform is
   effectively infinitely faster there.
-- `T.O.` = the **transform itself** timed out.
+- `qTO` / `bTO` = the **transform itself** timed out — its **query** (`qTO`) or its
+  **build** (`bTO`) exceeded the cap, while native was fine.
+- `X+Y` = **both** failed (e.g. `qTO+TO` = transform query T.O. *and* native T.O.).
 - `build_ms` = build time of the transform (seconds × 1000). Native pays no build
   (it queries the input graph directly).
 - Only `ean` and `leveled` rows appear: native is the baseline (denominator), so its
