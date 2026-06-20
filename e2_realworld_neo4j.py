@@ -27,6 +27,11 @@ Metric = Speedup vs Native query latency:
     Speedup_X = Latency_native_query / (BuildTime_X + Latency_X_query)
 Native pays no build (it queries the input graph directly), matching the paper.
 
+⚠️ RUN UNDER caffeinate. Timeouts are wall-clock but the runtime timer pauses during
+sleep, so if the machine sleeps mid-query it is falsely killed at the 60s cap (spurious
+T.O.). Wrap every run:  python3 e2_realworld_neo4j.py ... & RUN=$!; caffeinate -dimsu -w
+"$RUN"; wait "$RUN"  — and keep the lid open + on AC. See README.
+
 Timeouts: 60s per build stage and per query. Each query runs 10 times cold
 (query plan cache cleared before every run); we report the trimmed mean (drop
 fastest + slowest, average the rest) and also keep the median and per-cell raw
