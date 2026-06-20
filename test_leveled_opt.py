@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Test: optimized Leveled build (Python-computed + bulk CREATE) must produce
 the SAME query counts as the original MERGE-based build, while being faster."""
-import sys, time
+import os, sys, time
 from collections import defaultdict
-sys.path.insert(0, "vldb27")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # repo root (alongside the runner)
 from neo4j import GraphDatabase, basic_auth
 
 import e1_breakeven_neo4j as e1
