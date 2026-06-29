@@ -1,8 +1,8 @@
 name: Update dashboard data
 
 # Regenerate the dashboard's data.js whenever results change, and push it to
-# the vldb27-dashboard repo. Uses an SSH deploy key (secret DASHBOARD_DEPLOY_KEY)
-# registered with write access on hadarrot/vldb27-dashboard — no PAT needed.
+# the vldb27-dashboard repo (same owner as this repo). Uses an SSH deploy key
+# (secret DASHBOARD_DEPLOY_KEY) with write access on it — no PAT needed.
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
       - name: Checkout dashboard
         uses: actions/checkout@v4
         with:
-          repository: hadarrot/vldb27-dashboard
+          repository: ${{ github.repository_owner }}/vldb27-dashboard
           ssh-key: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
           path: dashboard
 

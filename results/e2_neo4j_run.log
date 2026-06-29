@@ -30,8 +30,8 @@ SPEEDUP vs Native — LEVELED — Q_mono — alpha  (number=speedup; ∞=native 
 -----------------------------------------------------------------------------------------------------
       1.7 |    1.31       ∞       ∞       ∞       ∞       ∞       ∞       ∞       ∞       ∞       ∞
 
-speedup CSV : /Users/hadarrotschield/Desktop/vldb27-experiments/results/e2_neo4j_alpha.csv
-raw CSV     : /Users/hadarrotschield/Desktop/vldb27-experiments/results/e2_neo4j_alpha_raw.csv
+speedup CSV : ./results/e2_neo4j_alpha.csv
+raw CSV     : ./results/e2_neo4j_alpha_raw.csv
 
 === dataset=otc  (N=5881, E=35592) ===
       [skip] ean/mono k=16: extrapolated T.O. (2 consecutive timeouts)
@@ -65,5 +65,5 @@ SPEEDUP vs Native — LEVELED — Q_mono — otc  (number=speedup; ∞=native fa
 -----------------------------------------------------------------------------------------------------
       3.8 |    0.91       ∞       ∞       ∞       ∞       ∞       ∞       ∞       ∞       ∞       ∞
 
-speedup CSV : /Users/hadarrotschield/Desktop/vldb27-experiments/results/e2_neo4j_otc.csv
-raw CSV     : /Users/hadarrotschield/Desktop/vldb27-experiments/results/e2_neo4j_otc_raw.csv
+speedup CSV : ./results/e2_neo4j_otc.csv
+raw CSV     : ./results/e2_neo4j_otc_raw.csv
