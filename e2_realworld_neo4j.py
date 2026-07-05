@@ -89,7 +89,7 @@ DATASETS = {
     "otc":   "https://snap.stanford.edu/data/soc-sign-bitcoinotc.csv.gz",
 }
 CACHE_DIR = os.environ.get("BITCOIN_CACHE",
-                           os.path.join(tempfile.gettempdir(), "vldb27_bitcoin"))
+                           os.path.join(tempfile.gettempdir(), "sigmod27_bitcoin"))
 
 
 # ---------------- real-world graph source ----------------
