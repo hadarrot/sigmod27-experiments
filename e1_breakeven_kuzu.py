@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VLDB'27 E1 — Break-even point (Kùzu, EMBEDDED).
+"""SIGMOD'27 E1 — Break-even point (Kùzu, EMBEDDED).
 
 Kùzu sibling of e1_breakeven_neo4j.py. Same experiment, same graphs, same output
 format (drops straight into the shared dashboard). Kùzu is in-process (a local DB

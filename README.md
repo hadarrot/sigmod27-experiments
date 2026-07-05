@@ -1,6 +1,6 @@
-# VLDB'27 Experiments — Constrained Path Traversal in GQL
+# SIGMOD'27 Experiments — Constrained Path Traversal in GQL
 
-Empirical study for the VLDB'27 paper: some path constraints (e.g. *"edge values
+Empirical study for the SIGMOD'27 paper: some path constraints (e.g. *"edge values
 strictly increase along the path"*) can't be expressed efficiently in standard graph
 pattern matching (GQL / SQL-PGQ / Cypher), so engines fall back to
 **generate-then-filter**, which explodes for long paths. We **transform the input

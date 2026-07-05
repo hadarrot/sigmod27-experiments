@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VLDB'27 E1 — Break-even point (Neo4j only).
+"""SIGMOD'27 E1 — Break-even point (Neo4j only).
 
 Three approaches, one query type (monotonic), varying graph size |N| and density D.
 

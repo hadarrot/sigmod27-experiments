@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VLDB'27 E2 — Real-world data (Neo4j only).
+"""SIGMOD'27 E2 — Real-world data (Neo4j only).
 
 Same break-even study as E1, but on real graphs instead of gMark synthetic:
   Bitcoin Alpha (~3.8k nodes / ~24k edges) and Bitcoin OTC (~5.9k / ~36k),
