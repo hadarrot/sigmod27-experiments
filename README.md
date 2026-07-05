@@ -1,4 +1,4 @@
-# SIGMOD'27 Experiments — Constrained Path Traversal in GQL
+# SIGMOD'27 Experiments — Compiling Path Constraints into Property Graphs
 
 Empirical study for the SIGMOD'27 paper: some path constraints (e.g. *"edge values
 strictly increase along the path"*) can't be expressed efficiently in standard graph
