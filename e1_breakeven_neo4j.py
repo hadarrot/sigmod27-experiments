@@ -171,6 +171,11 @@ def _accounts_and_rows(edges, with_eid=False):
 def build_native(session, edges):
     t0 = time.perf_counter()
     nodes, rows = _accounts_and_rows(edges)
+    # index Account(id) so the per-edge MATCH below is a point lookup, not a full scan.
+    # Without it the edge-load is O(N*E) and blows up at large N (Leveled avoids this via
+    # its ls_sid constraint; Native/EAN previously relied on an incidental persisted index).
+    write_stage(session, "CREATE CONSTRAINT acc_id IF NOT EXISTS "
+                "FOR (a:Account) REQUIRE a.id IS UNIQUE")
     write_stage(session, "UNWIND $ids AS i CREATE (:Account {id:i})", {"ids": nodes})
     for i in range(0, len(rows), BATCH):
         write_stage(session,
@@ -182,6 +187,9 @@ def build_native(session, edges):
 def build_ean(session, edges):
     t0 = time.perf_counter()
     nodes, rows = _accounts_and_rows(edges, with_eid=True)
+    # index EAN_Account(id) so the per-edge MATCH is a point lookup (see build_native).
+    write_stage(session, "CREATE CONSTRAINT ean_acc_id IF NOT EXISTS "
+                "FOR (a:EAN_Account) REQUIRE a.id IS UNIQUE")
     write_stage(session, "UNWIND $ids AS i CREATE (:EAN_Account {id:i})", {"ids": nodes})
     for i in range(0, len(rows), BATCH):
         write_stage(session,
