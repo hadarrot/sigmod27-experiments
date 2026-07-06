@@ -127,18 +127,20 @@ void html_workload_report(config::config & conf, report::workload_report & rep, 
 
     stream << "<tr><td></td><td>";
     int typetotal = (wconf.type.chain ? 1 : 0) +  (wconf.type.star ? 1 : 0) + (wconf.type.starchain ? 1 : 0) + (wconf.type.cycle ? 1 : 0);
+    if (typetotal == 0) typetotal = 1;   // guard: report-only, avoids SIGFPE on x86 when no query types
     stream << "chain: " << (wconf.type.chain * 100) / typetotal << "%<br/>";
     stream << "star: " << (wconf.type.star * 100) / typetotal << "%<br/>";
     stream << "starchain: " << (wconf.type.starchain * 100) / typetotal << "%<br/>";
     stream << "cycle: " << (wconf.type.cycle * 100) / typetotal << "%</td>\n";
     stream << "<td>";
-    stream << "chain: " << (rep.nb_chains * 100) / wconf.size << "%<br/>";
-    stream << "star: " << (rep.nb_stars * 100) / wconf.size << "%<br/>";
-    stream << "starchain: " << (rep.nb_starchains * 100) / wconf.size << "%<br/>";
-    stream << "cycle: " << (rep.nb_cycles * 100) / wconf.size << "%</td></tr>\n";
+    stream << "chain: " << (wconf.size == 0 ? 0 : (rep.nb_chains * 100) / wconf.size) << "%<br/>";
+    stream << "star: " << (wconf.size == 0 ? 0 : (rep.nb_stars * 100) / wconf.size) << "%<br/>";
+    stream << "starchain: " << (wconf.size == 0 ? 0 : (rep.nb_starchains * 100) / wconf.size) << "%<br/>";
+    stream << "cycle: " << (wconf.size == 0 ? 0 : (rep.nb_cycles * 100) / wconf.size) << "%</td></tr>\n";
 
     stream << "<tr><td></td><td>";
     int seltotal = (wconf.selectivity.constant ? 1 : 0) +  (wconf.selectivity.linear ? 1 : 0) + (wconf.selectivity.quadratic ? 1 : 0);
+    if (seltotal == 0) seltotal = 1;     // guard: same reason
     stream << "constant: " << (wconf.selectivity.constant * 100) / seltotal << "%<br/>";
     stream << "linear: " << (wconf.selectivity.linear * 100) / seltotal << "%<br/>";
     stream << "quadratic: " << (wconf.selectivity.quadratic * 100) / seltotal << "%</td><td>";

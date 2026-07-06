@@ -1,13 +1,23 @@
 #!/usr/bin/env python3
-"""Generate the dashboard's data.js from the result CSVs in results/.
+"""Generate the dashboard's data.js from the result CSVs.
 
-Auto-detects which (engine, density) runs exist (files named
-`e1_<engine>_density<d>.csv` + `..._raw.csv`). Missing combos are left out so the
-dashboard shows a TODO placeholder. Prints the JS to stdout."""
+Emits `const DATASETS={<hardware>: <DATA>, ...}` plus `const DATA=<default>` (the
+first hardware present, for back-compat). Each hardware is one results directory:
+  laptop -> results/          (MacBook Air, authoritative for the paper)
+  moriah -> cluster_results/  (HUJI moriah glacier node, 32c/512G) if present
+Auto-detects which (engine, density) runs exist per directory (files named
+`e1_<engine>_density<d>.csv` + `..._raw.csv`). Missing combos/dirs are left out so
+the dashboard shows a TODO placeholder. Prints the JS to stdout."""
 import csv, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RES = os.path.join(ROOT, "results")
+
+# hardware key -> results directory (relative to repo root). Order matters: the
+# first one present becomes the default `DATA`.
+HARDWARE = [
+    ("laptop", "results"),
+    ("moriah", "cluster_results"),
+]
 
 KS = ["2", "4", "8", "16", "32", "64", "128", "256", "512", "1024", "unbounded"]
 NS = [100, 1000, 10000, 100000, 1000000]
@@ -15,7 +25,7 @@ ENGINES = ["neo4j", "kuzu"]
 DENSITIES = [1, 5, 10]
 
 
-def load_run(engine, d):
+def load_run(RES, engine, d):
     sp_file = os.path.join(RES, f"e1_{engine}_density{d}.csv")
     raw_file = os.path.join(RES, f"e1_{engine}_density{d}_raw.csv")
     if not (os.path.exists(sp_file) and os.path.exists(raw_file)):
@@ -70,19 +80,11 @@ def load_run(engine, d):
     }
 
 
-runs = {}
-for e in ENGINES:
-    for d in DENSITIES:
-        r = load_run(e, d)
-        if r is not None:
-            runs[f"{e}|{d}"] = r
-
-
 # ---------------- E2 (real-world Bitcoin) ----------------
 E2_DATASETS = [("alpha", "Bitcoin Alpha"), ("otc", "Bitcoin OTC")]
 
 
-def load_e2(dataset, engine="neo4j"):
+def load_e2(RES, dataset, engine="neo4j"):
     """One real-world dataset: same shape as an E1 N-slice (per-approach lists over
     KS), so the dashboard can reuse the E1 line/heatmap renderers."""
     sp_file = os.path.join(RES, f"e2_{engine}_{dataset}.csv")
@@ -134,23 +136,49 @@ def load_e2(dataset, engine="neo4j"):
     }
 
 
-btc_runs = {}
-btc_meta = []
-for key, name in E2_DATASETS:
-    r = load_e2(key)
-    if r is not None:
-        btc_runs[key] = r
-        btc_meta.append({"key": key, "name": name, "nodes": r["nodes"], "edges": r["edges"]})
+def build_data(RES):
+    """Build the full DATA object for one results directory, or None if the
+    directory is absent/empty (so the dashboard shows a placeholder)."""
+    if not os.path.isdir(RES):
+        return None
+    runs = {}
+    for e in ENGINES:
+        for d in DENSITIES:
+            r = load_run(RES, e, d)
+            if r is not None:
+                runs[f"{e}|{d}"] = r
 
-bitcoin = {"status": "done" if btc_runs else "todo",
-           "order": [m["key"] for m in btc_meta],
-           "meta": {m["key"]: m for m in btc_meta},
-           "runs": btc_runs,
-           "datasets": ["Bitcoin Alpha (3.8k / 24k)", "Bitcoin OTC (5.9k / 36k)"]}
+    btc_runs, btc_meta = {}, []
+    for key, name in E2_DATASETS:
+        r = load_e2(RES, key)
+        if r is not None:
+            btc_runs[key] = r
+            btc_meta.append({"key": key, "name": name, "nodes": r["nodes"], "edges": r["edges"]})
 
-DATA = {
-    "ks": KS, "ns": NS, "engines": ENGINES, "densities": DENSITIES,
-    "runs": runs, "available": sorted(runs.keys()),
-    "bitcoin": bitcoin,
-}
-sys.stdout.write("const DATA=" + json.dumps(DATA) + ";\n")
+    if not runs and not btc_runs:
+        return None
+
+    bitcoin = {"status": "done" if btc_runs else "todo",
+               "order": [m["key"] for m in btc_meta],
+               "meta": {m["key"]: m for m in btc_meta},
+               "runs": btc_runs,
+               "datasets": ["Bitcoin Alpha (3.8k / 24k)", "Bitcoin OTC (5.9k / 36k)"]}
+    return {
+        "ks": KS, "ns": NS, "engines": ENGINES, "densities": DENSITIES,
+        "runs": runs, "available": sorted(runs.keys()),
+        "bitcoin": bitcoin,
+    }
+
+
+datasets = {}
+for hw, subdir in HARDWARE:
+    d = build_data(os.path.join(ROOT, subdir))
+    if d is not None:
+        datasets[hw] = d
+
+default_hw = next((hw for hw, _ in HARDWARE if hw in datasets), None)
+out = "const DATASETS=" + json.dumps(datasets) + ";\n"
+# back-compat: `DATA` = the default hardware's payload (first present in HARDWARE order)
+out += "const DATA=" + (json.dumps(datasets[default_hw]) if default_hw else "null") + ";\n"
+out += "const DEFAULT_HW=" + json.dumps(default_hw) + ";\n"
+sys.stdout.write(out)

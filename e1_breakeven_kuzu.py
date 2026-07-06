@@ -483,7 +483,7 @@ def main():
             for c in constraints:
                 for approach in report:
                     line = {"query": c, "density": d, "nodes": n, "approach": approach,
-                            "build_ms": fmt2(build.get((approach, c)))}
+                            "build_ms": ms(build.get((approach, c)))}
                     build_failed = build.get((approach, c)) is None   # build/materialize phase failed
                     for k in K_VALUES:
                         qx = res[(approach, c)][k][0]

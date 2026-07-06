@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - "results/**"
+      - "cluster_results/**"
       - "tools/gen_dashboard_data.py"
   workflow_dispatch: {}
 
