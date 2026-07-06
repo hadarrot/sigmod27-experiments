@@ -7,6 +7,8 @@ e1_*.csv
 .DS_Store
 .env
 
-# but always keep committed results
+# but always keep committed results (laptop + cluster)
 !results/
 !results/**
+!cluster_results/
+!cluster_results/**

@@ -1,0 +1,11 @@
+query,density,nodes,approach,build_ms,2,4,8,16,32,64,128,256,512,1024,unbounded
+mono,1.0,100,ean,0.2,0.20,0.16,0.16,0.16,0.16,0.16,0.16,0.16,0.16,0.16,0.31
+mono,1.0,100,leveled,0.7,0.06,0.05,0.05,0.05,0.05,0.05,0.05,0.04,0.04,0.04,0.08
+mono,1.0,1000,ean,0.8,0.04,0.04,0.04,0.05,0.06,0.09,0.16,0.26,0.21,0.21,58.93
+mono,1.0,1000,leveled,0.4,0.08,0.09,0.10,0.11,0.14,0.21,0.37,0.59,0.48,0.48,133.06
+mono,1.0,10000,ean,T.O.,bTO,bTO,bTO,bTO,bTO,bTO,bTO,bTO,bTO,bTO,bTO+TO
+mono,1.0,10000,leveled,1.1,0.04,0.05,0.08,0.13,0.23,0.47,1.07,2.75,7.83,23.06,∞
+mono,1.0,100000,ean,T.O.,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO
+mono,1.0,100000,leveled,9.6,∞,∞,∞,∞,∞,∞,∞,∞,∞,∞,∞
+mono,1.0,1000000,ean,T.O.,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO
+mono,1.0,1000000,leveled,104.2,∞,∞,∞,∞,∞,∞,∞,∞,∞,∞,∞
