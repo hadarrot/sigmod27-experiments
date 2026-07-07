@@ -5,3 +5,7 @@ mono,5.0,1000,ean,250.99,0.19,2.23,∞,∞,∞,∞,∞,∞,∞,∞,∞
 mono,5.0,1000,leveled,853.17,0.07,1.18,∞,∞,∞,∞,∞,∞,∞,∞,∞
 mono,5.0,10000,ean,2066.75,0.14,2.59,∞,∞,∞,∞,∞,∞,∞,∞,∞
 mono,5.0,10000,leveled,6853.61,0.05,1.50,∞,∞,∞,∞,∞,∞,∞,∞,∞
+mono,5.0,100000,ean,21902.17,0.14,∞,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
+mono,5.0,100000,leveled,87358.24,0.04,∞,∞,∞,∞,∞,∞,∞,∞,∞,∞
+mono,5.0,1000000,ean,274724.89,0.14,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
+mono,5.0,1000000,leveled,1001331.51,0.04,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO,qTO+TO
