@@ -1,8 +1,15 @@
 # Results
 
-Raw outputs of the experiment runs. Each run has a `.csv` (the speedup table) and a
-`..._raw.csv` (per-cell build/query times + counts); some runs also include a `.log`
-(full console output: builds, skips, the printed tables).
+Raw outputs of the experiment runs — this is the data the paper reports. The same suite re-run
+on a larger machine lives in `../cluster_results/`.
+
+Each run has a `.csv` (the speedup table) and a `..._raw.csv` (per-cell build/query times +
+counts); some runs also include a `.log` (full console output: builds, skips, the printed
+tables).
+
+Runs present here: `e1_{neo4j,kuzu}_density{1,5,10}` (E1) and `e2_neo4j_{alpha,otc}` (E2).
+The per-run notes below document the density-1 Neo4j run in full; the others follow the same
+recipe with `--density` / `--datasets` changed.
 
 ## How to read the CSV
 
@@ -29,7 +36,8 @@ Reproduce semantics, runs, and timeouts: see the top-level `README.md`.
 
 ### `e1_neo4j_density1.{csv,log}` + `e1_neo4j_density1_raw.csv` — E1, Neo4j, density = 1
 
-- **Engine:** Neo4j 5.x.
+- **Engine:** Neo4j 2025.10.1, Enterprise, 4 G heap / 4 G page cache (all three matter —
+  see the top-level `README.md`).
 - **Query:** `Q_mono` (strictly increasing edge amounts, `<`).
 - **Approaches:** Native (baseline), EAN, Leveled.
 - **Graph:** gMark synthetic, density `D = 1` (E ≈ N edges), sizes

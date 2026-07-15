@@ -3,8 +3,8 @@
 
 Emits `const DATASETS={<hardware>: <DATA>, ...}` plus `const DATA=<default>` (the
 first hardware present, for back-compat). Each hardware is one results directory:
-  laptop -> results/          (MacBook Air, authoritative for the paper)
-  moriah -> cluster_results/  (HUJI moriah glacier node, 32c/512G) if present
+  laptop -> results/          (authoritative for the paper)
+  cluster -> cluster_results/ (32-core / 512G compute node) if present
 Auto-detects which (engine, density) runs exist per directory (files named
 `e1_<engine>_density<d>.csv` + `..._raw.csv`). Missing combos/dirs are left out so
 the dashboard shows a TODO placeholder. Prints the JS to stdout."""
