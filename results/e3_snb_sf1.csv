@@ -1,3 +1,0 @@
-query,dataset,nodes,edges,approach,build_ms,2,4,8,16,32,64,128,256,512,1024,unbounded
-mono,sf1,9163,180623,ean,,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO
-mono,sf1,9163,180623,leveled,,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO,bTO+TO

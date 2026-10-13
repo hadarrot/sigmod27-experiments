@@ -12,3 +12,6 @@ e1_*.csv
 !results/**
 !cluster_results/
 !cluster_results/**
+
+# E3 LDBC SNB raw datasets (large, re-downloadable)
+data/
