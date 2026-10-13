@@ -1,43 +1,39 @@
 #!/usr/bin/env bash
-# Run E3 one scale factor at a time, committing results after each so a
-# crash or a killed session can never lose a completed scale factor again.
+# Run E3 one scale factor at a time, committing after each so a crash or a
+# killed session cannot lose a completed scale factor.
 #
-# POWER: `caffeinate -s` only prevents system sleep while on AC. On battery
-# macOS sleeps anyway, which silently corrupts every timing in the run. So we
-# refuse to start on battery, and abort a scale factor if the machine is
-# unplugged mid-run rather than reporting numbers measured across a sleep.
+# SLEEP: a system sleep mid-run invalidates every timing it spans, and
+# `caffeinate -s` only holds on AC power - on 2026-10-13 the machine slept
+# repeatedly on battery while caffeinate -i was held, which is what made the
+# first sf3 run unusable. So rather than trusting any assertion, we read the
+# power log before and after each scale factor and DISCARD the result if the
+# machine actually slept while it was being measured.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21
 
-on_ac() { pmset -g batt | head -1 | grep -q "'AC Power'"; }
-
-if ! on_ac; then
-  echo "REFUSING TO START: running on battery. Plug the machine in first." >&2
-  echo "caffeinate cannot prevent system sleep on battery, and a sleep mid-run" >&2
-  echo "invalidates every timing it spans." >&2
-  exit 1
-fi
+# count real Sleep entries in the power log (not assertions, not DarkWake)
+sleep_count() { pmset -g log 2>/dev/null | grep -c "Entering Sleep state"; }
 
 for SF in "$@"; do
   echo "=== $(date '+%F %T')  starting sf${SF} ==="
-  # watchdog: kill the run if the machine leaves AC power
-  ( while sleep 30; do
-      on_ac || { echo "=== POWER LOST - aborting sf${SF}, results invalid ==="
-                 pkill -f "e3_snb_neo4j.py --scale-factors ${SF}"; exit 0; }
-    done ) & WATCH=$!
+  pmset -g batt | head -1
+  before=$(sleep_count)
 
   caffeinate -dimsu python3 e3_snb_neo4j.py --scale-factors "$SF" 2>&1
   rc=$?
-  kill "$WATCH" 2>/dev/null
 
-  if ! on_ac; then
-    echo "=== $(date '+%F %T')  sf${SF} DISCARDED: machine left AC power ==="
+  after=$(sleep_count)
+  slept=$(( after - before ))
+  if [ "$slept" -gt 0 ]; then
+    echo "=== $(date '+%F %T')  sf${SF} DISCARDED: machine slept ${slept} time(s) during the run ==="
     rm -f "results/e3_snb_sf${SF}.csv" "results/e3_snb_sf${SF}_raw.csv"
-    exit 1
+    echo "Re-run sf${SF} with the machine on AC power."
+    continue
   fi
-  echo "=== $(date '+%F %T')  finished sf${SF} (exit $rc) ==="
+
+  echo "=== $(date '+%F %T')  finished sf${SF} (exit $rc, no sleep) ==="
   git add -A results/ && git commit -q -m "E3: sf${SF} results (re-run)
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>" && \
