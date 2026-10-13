@@ -140,9 +140,10 @@ def fig_latency_vs_k_snb(out="latency_vs_k_snb.png", scale_factors=("0.1", "0.3"
     _style()
     approaches = ["native", "ean", "leveled"]
     n = len(scale_factors)
-    ncols = min(n, 3)
+    # a single row keeps the float short, which matters against the page limit
+    ncols = n if n <= 5 else 3
     nrows = (n + ncols - 1) // ncols
-    fig, axes = plt.subplots(nrows, ncols, figsize=(7.0, 1.95 * nrows + 0.75),
+    fig, axes = plt.subplots(nrows, ncols, figsize=(7.0, 1.70 * nrows + 0.85),
                              sharey=True, squeeze=False)
     flat = [a for row in axes for a in row]
     for ax, sf in zip(flat, scale_factors):
@@ -160,7 +161,7 @@ def fig_latency_vs_k_snb(out="latency_vs_k_snb.png", scale_factors=("0.1", "0.3"
     for row in axes:
         row[0].set_ylabel("query latency (ms)", fontsize=FONT_PT)
     _legend(fig, approaches, ncol=5)
-    fig.subplots_adjust(left=0.075, right=0.985, top=0.87, bottom=0.145, wspace=0.14, hspace=0.60)
+    fig.subplots_adjust(left=0.065, right=0.99, top=0.80, bottom=0.26, wspace=0.18, hspace=0.60)
     fig.savefig(out, dpi=DPI)
     plt.close(fig)
     return out
