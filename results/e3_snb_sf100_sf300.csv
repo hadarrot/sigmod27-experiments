@@ -1,0 +1,8 @@
+# NOT from the 2026-10-13 re-run. These two scale factors were measured once,
+# in the first E3 run, and deliberately not repeated: re-confirming "no approach
+# builds" would cost 97 GB of downloads. Every cell is a build timeout.
+scale_factor,persons,knows_edges,density,approach,build,all_path_lengths
+SF100,431157,19941198,46.3,Leveled,BUILD_TO,bTO
+SF100,431157,19941198,46.3,EAN,BUILD_TO,bTO
+SF300,1085542,59459074,54.8,Leveled,BUILD_TO,bTO
+SF300,1085542,59459074,54.8,EAN,BUILD_TO,bTO
