@@ -1,0 +1,8 @@
+scale_factor,k,distinct_st_pairs,engines_agreeing
+SF0.1,2,161191,"Native,EAN,Leveled"
+SF0.1,4,454433,"Native,EAN,Leveled"
+SF0.3,2,867670,"Native,EAN,Leveled"
+SF0.3,4,2800039,"Native,EAN,Leveled"
+SF1,2,5803395,"Native,EAN,Leveled"
+SF3,2,25214560,"Native,EAN,Leveled"
+SF10,2,108328642,EAN
