@@ -81,7 +81,7 @@ def load_run(RES, engine, d):
 
 
 # ---------------- E2 (real-world Bitcoin) ----------------
-E2_DATASETS = [("alpha", "Bitcoin Alpha"), ("otc", "Bitcoin OTC")]
+E2_DATASETS = [("alpha", "Bitcoin Alpha"), ("otc", "Bitcoin OTC"), ("collegemsg", "CollegeMsg (days)")]
 
 
 def load_e2(RES, dataset, engine="neo4j"):
@@ -162,7 +162,7 @@ def build_data(RES):
                "order": [m["key"] for m in btc_meta],
                "meta": {m["key"]: m for m in btc_meta},
                "runs": btc_runs,
-               "datasets": ["Bitcoin Alpha (3.8k / 24k)", "Bitcoin OTC (5.9k / 36k)"]}
+               "datasets": ["Bitcoin Alpha (3.8k / 24k)", "Bitcoin OTC (5.9k / 36k)", "CollegeMsg, days (1.9k / 60k)"]}
     return {
         "ks": KS, "ns": NS, "engines": ENGINES, "densities": DENSITIES,
         "runs": runs, "available": sorted(runs.keys()),

@@ -87,6 +87,8 @@ CONSTRAINTS = {"mono": "<"}
 DATASETS = {
     "alpha": "https://snap.stanford.edu/data/soc-sign-bitcoinalpha.csv.gz",
     "otc":   "https://snap.stanford.edu/data/soc-sign-bitcoinotc.csv.gz",
+    # CollegeMsg: the ordered value is the message's calendar day (unix time // 86400)
+    "collegemsg": "https://snap.stanford.edu/data/CollegeMsg.txt.gz",
 }
 CACHE_DIR = os.environ.get("BITCOIN_CACHE",
                            os.path.join(tempfile.gettempdir(), "sigmod27_bitcoin"))
@@ -117,6 +119,15 @@ def load_bitcoin(dataset):
         with open(cache, "wb") as f:
             f.write(data)
     edges = []
+    if dataset == "collegemsg":
+        # "src dst unixtime" per line; the day is the ordered value (193 distinct)
+        with gzip.open(cache, "rt") as f:
+            for line in f:
+                if line.startswith("#") or not line.strip():
+                    continue
+                u, v, t = line.split()[:3]
+                edges.append((int(u), int(v), int(t) // 86400))
+        return edges
     with gzip.open(cache, "rt") as f:
         for row in csv.reader(f):
             if len(row) < 3 or row[0].startswith("#"):

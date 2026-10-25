@@ -27,6 +27,11 @@ cap per build stage and per query.
 - **E2 — real data:** Bitcoin Alpha (3.8k/24k) and OTC (5.9k/36k) trust networks (SNAP);
   edge **rating** `[-10,+10]` is the ordered amount. Measures **reachability** — distinct
   `(source,target)` pairs joined by a strictly-increasing path of length `1..k`. **Neo4j.**
+  Also **CollegeMsg** (1.9k/60k, SNAP), private messages at UC Irvine, with each message's
+  **calendar day** (unix time // 86400, 193 distinct values) as the ordered value.
+- **allReduce:** every E1 and E2 configuration re-run on Neo4j with Cypher 25's
+  `allReduce()` as a further baseline (same answers and path-length semantics as Native),
+  plus `PROFILE` plans showing where it prunes.
 
 ## Repository contents
 
@@ -34,7 +39,9 @@ cap per build stage and per query.
 e1_breakeven_neo4j.py   E1 runner (Neo4j)
 e1_breakeven_kuzu.py    E1 runner (Kùzu, embedded) — reuses the Neo4j runner's
                         generate_edges/dp_counts/grids (keep both files together)
-e2_realworld_neo4j.py   E2 runner (Neo4j) — real Bitcoin graphs
+e2_realworld_neo4j.py   E2 runner (Neo4j) — Bitcoin Alpha/OTC and CollegeMsg
+allreduce/              allReduce() runner (E1 + E2), plan profiler, run_suite.sh
+plots-code/             paper figures (figures.py, fig_real3.py, fig_allreduce.py)
 test_leveled_opt.py     test: optimized Leveled build == naive MERGE build (counts)
 gmark/                  bundled graph generator (source + arm64 binary); no clone needed
 results/                CSVs from the laptop runs — the numbers the paper reports
@@ -80,13 +87,23 @@ python3 e1_breakeven_neo4j.py --nodes 100 1000 --density 1.0 --validate
 # E1 (Kùzu) — embedded, no server; only GMARK_DIR needed
 GMARK_DIR=$(pwd)/gmark python3 e1_breakeven_kuzu.py --density 5 --validate
 
-# E2 (Neo4j) — downloads the SNAP Bitcoin datasets on first run (cached in $BITCOIN_CACHE)
+# E2 (Neo4j) — downloads the SNAP datasets on first run (cached in $BITCOIN_CACHE)
 python3 e2_realworld_neo4j.py
 python3 e2_realworld_neo4j.py --datasets alpha --approaches native leveled --validate
+python3 e2_realworld_neo4j.py --datasets collegemsg
+
+# allReduce (Neo4j, Cypher 25) — E1 grid + real graphs, then the plan profiles;
+# writes results/allreduce/, checking every count against the recorded results
+bash allreduce/run_suite.sh
+AR_SUITE=e2 python3 allreduce/run_allreduce.py --datasets collegemsg --out /tmp/ar.csv
+
+# Figures
+python3 plots-code/fig_real3.py latency_vs_k_real_3.png
+python3 plots-code/fig_allreduce.py allreduce_latency.png
 ```
 
 Shared flags: `--nodes`, `--density`, `--approaches {native,ean,leveled}`, `--constraints
-{mono}`, `--validate`, `--out`. E2 uses `--datasets {alpha,otc}` / `--out-dir` and writes one
+{mono}`, `--validate`, `--out`. E2 uses `--datasets {alpha,otc,collegemsg}` / `--out-dir` and writes one
 table per dataset, with `nodes`/`edges` instead of `density`/`N` and the Leveled start-sentinel
 at `level=-100` (ratings can be negative).
 

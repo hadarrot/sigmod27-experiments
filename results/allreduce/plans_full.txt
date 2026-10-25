@@ -1,0 +1,132 @@
+
+===== running native k<=3 =====
+MATCH (s:Account) CALL (s) { MATCH p = (s)-[:TRANSFER*1..3]->(t:Account) WITH t, [r IN relationships(p) | r.amount] AS amts WHERE ALL(i IN range(0, size(amts)-2) WHERE amts[i] < amts[i+1]) RETURN DISTINCT t } RETURN count(*) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          count(*) AS rows
+    Apply@neo4j                        rows=7          dbHits=0          
+      NodeByLabelScan@neo4j              rows=5          dbHits=6          s:Account
+      Distinct@neo4j                     rows=7          dbHits=0          t
+        Filter@neo4j                       rows=7          dbHits=0          all(i IN range($autoint_1, size(amts) - $autoint_2) WHERE amts[i] < amts[i + $autoint_0])
+          Projection@neo4j                   rows=9          dbHits=32         [r IN relationships((s)-[anon_0*]->(t)) | r.amount] AS amts
+            Filter@neo4j                       rows=9          dbHits=18         t:Account
+              VarLengthExpand(All)@neo4j         rows=9          dbHits=21         (s)-[anon_0:TRANSFER*..3]->(t)
+                Argument@neo4j                     rows=5          dbHits=0          s
+
+===== running allreduce k<=3 =====
+CYPHER 25 MATCH (s:Account) CALL (s) { MATCH (s) (()-[r:TRANSFER]->()){1,3} (t:Account) WHERE allReduce(span = {previous: null, current: null}, x IN r | {previous: span.current, current: x.amount}, span.previous IS NULL OR span.previous < span.current) RETURN DISTINCT t } RETURN count(*) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          count(*) AS rows
+    Apply@neo4j                        rows=7          dbHits=0          
+      NodeByLabelScan@neo4j              rows=5          dbHits=6          s:Account
+      Distinct@neo4j                     rows=7          dbHits=0          t
+        Filter@neo4j                       rows=7          dbHits=14         t:Account
+          NullifyMetadata@neo4j              rows=7          dbHits=0          
+            Repeat(All, Trail)@neo4j           rows=7          dbHits=0          (s) (...){1, 3} (t)
+ 
+inlined allReduce() initializers:
+  span = {previous: NULL, current: NULL}
+              Argument@neo4j                     rows=5          dbHits=0          s
+              Filter@neo4j                       rows=7          dbHits=0          (span.previous IS NULL OR span.previous < span.current) AND isRepeatTrailUnique(r)
+                Projection@neo4j                   rows=9          dbHits=9          {previous: span.current, current: r.amount} AS span
+                  Expand(All)@neo4j                  rows=9          dbHits=20         (anon_2)-[r:TRANSFER]->(anon_4)
+                    Argument@neo4j                     rows=11         dbHits=0          anon_2, span
+
+===== running leveled k<=3 =====
+MATCH (start:Leveled_Stage {level:-100}) CALL (start) { MATCH (start)-[:LIFT*1..3]->(x:Leveled_Stage) RETURN count(DISTINCT x.accId) AS reach } RETURN sum(reach) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          sum(reach) AS rows
+    Apply@neo4j                        rows=5          dbHits=0          
+      Filter@neo4j                       rows=5          dbHits=18         start.level = $autoint_0
+        NodeByLabelScan@neo4j              rows=9          dbHits=10         start:Leveled_Stage
+      EagerAggregation@neo4j             rows=5          dbHits=14         count(DISTINCT x.accId) AS reach
+        Filter@neo4j                       rows=7          dbHits=14         x:Leveled_Stage
+          VarLengthExpand(Pruning,BFS,All)@neo4j rows=7          dbHits=18         (start)-[:LIFT*..3]->(x) 
+            Argument@neo4j                     rows=5          dbHits=0          start
+
+===== alpha native k<=2 =====
+MATCH (s:Account) CALL (s) { MATCH p = (s)-[:TRANSFER*1..2]->(t:Account) WITH t, [r IN relationships(p) | r.amount] AS amts WHERE ALL(i IN range(0, size(amts)-2) WHERE amts[i] < amts[i+1]) RETURN DISTINCT t } RETURN count(*) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          count(*) AS rows
+    Apply@neo4j                        rows=257647     dbHits=0          
+      NodeByLabelScan@neo4j              rows=3783       dbHits=3784       s:Account
+      Distinct@neo4j                     rows=257647     dbHits=0          t
+        Filter@neo4j                       rows=351815     dbHits=0          all(i IN range($autoint_1, size(amts) - $autoint_2) WHERE amts[i] < amts[i + $autoint_0])
+          Projection@neo4j                   rows=1280518    dbHits=5073700    [r IN relationships((s)-[anon_0*]->(t)) | r.amount] AS amts
+            Filter@neo4j                       rows=1280518    dbHits=2561036    t:Account
+              VarLengthExpand(All)@neo4j         rows=1280518    dbHits=1308487    (s)-[anon_0:TRANSFER*..2]->(t)
+                Argument@neo4j                     rows=3783       dbHits=0          s
+
+===== alpha native k<=3 =====
+MATCH (s:Account) CALL (s) { MATCH p = (s)-[:TRANSFER*1..3]->(t:Account) WITH t, [r IN relationships(p) | r.amount] AS amts WHERE ALL(i IN range(0, size(amts)-2) WHERE amts[i] < amts[i+1]) RETURN DISTINCT t } RETURN count(*) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          count(*) AS rows
+    Apply@neo4j                        rows=742636     dbHits=0          
+      NodeByLabelScan@neo4j              rows=3783       dbHits=3784       s:Account
+      Distinct@neo4j                     rows=742636     dbHits=0          t
+        Filter@neo4j                       rows=2363554    dbHits=0          all(i IN range($autoint_1, size(amts) - $autoint_2) WHERE amts[i] < amts[i + $autoint_0])
+          Projection@neo4j                   rows=44108462   dbHits=262041364  [r IN relationships((s)-[anon_0*]->(t)) | r.amount] AS amts
+            Filter@neo4j                       rows=44108462   dbHits=88216924   t:Account
+              VarLengthExpand(All)@neo4j         rows=44108462   dbHits=45412887   (s)-[anon_0:TRANSFER*..3]->(t)
+                Argument@neo4j                     rows=3783       dbHits=0          s
+
+===== alpha allreduce k<=2 =====
+CYPHER 25 MATCH (s:Account) CALL (s) { MATCH (s) (()-[r:TRANSFER]->()){1,2} (t:Account) WHERE allReduce(span = {previous: null, current: null}, x IN r | {previous: span.current, current: x.amount}, span.previous IS NULL OR span.previous < span.current) RETURN DISTINCT t } RETURN count(*) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          count(*) AS rows
+    Apply@neo4j                        rows=257647     dbHits=0          
+      NodeByLabelScan@neo4j              rows=3783       dbHits=3784       s:Account
+      Distinct@neo4j                     rows=257647     dbHits=0          t
+        Filter@neo4j                       rows=351815     dbHits=703630     t:Account
+          NullifyMetadata@neo4j              rows=351815     dbHits=0          
+            Repeat(All, Trail)@neo4j           rows=351815     dbHits=0          (s) (...){1, 2} (t)
+ 
+inlined allReduce() initializers:
+  span = {previous: NULL, current: NULL}
+              Argument@neo4j                     rows=3783       dbHits=0          s
+              Filter@neo4j                       rows=351815     dbHits=0          (span.previous IS NULL OR span.previous < span.current) AND isRepeatTrailUnique(r)
+                Projection@neo4j                   rows=1280518    dbHits=1280518    {previous: span.current, current: r.amount} AS span
+                  Expand(All)@neo4j                  rows=1280518    dbHits=1308487    (anon_2)-[r:TRANSFER]->(anon_4)
+                    Argument@neo4j                     rows=27969      dbHits=0          anon_2, span
+
+===== alpha allreduce k<=3 =====
+CYPHER 25 MATCH (s:Account) CALL (s) { MATCH (s) (()-[r:TRANSFER]->()){1,3} (t:Account) WHERE allReduce(span = {previous: null, current: null}, x IN r | {previous: span.current, current: x.amount}, span.previous IS NULL OR span.previous < span.current) RETURN DISTINCT t } RETURN count(*) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          count(*) AS rows
+    Apply@neo4j                        rows=742636     dbHits=0          
+      NodeByLabelScan@neo4j              rows=3783       dbHits=3784       s:Account
+      Distinct@neo4j                     rows=742636     dbHits=0          t
+        Filter@neo4j                       rows=2363554    dbHits=4727108    t:Account
+          NullifyMetadata@neo4j              rows=2363554    dbHits=0          
+            Repeat(All, Trail)@neo4j           rows=2363554    dbHits=0          (s) (...){1, 3} (t)
+ 
+inlined allReduce() initializers:
+  span = {previous: NULL, current: NULL}
+              Argument@neo4j                     rows=3783       dbHits=0          s
+              Filter@neo4j                       rows=2363554    dbHits=0          (span.previous IS NULL OR span.previous < span.current) AND isRepeatTrailUnique(r)
+                Projection@neo4j                   rows=18360915   dbHits=18360915   {previous: span.current, current: r.amount} AS span
+                  Expand(All)@neo4j                  rows=18360915   dbHits=18716513   (anon_10)-[r:TRANSFER]->(anon_12)
+                    Argument@neo4j                     rows=355598     dbHits=0          anon_10, span
+
+===== alpha leveled k<=2 =====
+MATCH (start:Leveled_Stage {level:-100}) CALL (start) { MATCH (start)-[:LIFT*1..2]->(x:Leveled_Stage) RETURN count(DISTINCT x.accId) AS reach } RETURN sum(reach) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          sum(reach) AS rows
+    Apply@neo4j                        rows=3783       dbHits=0          
+      Filter@neo4j                       rows=3783       dbHits=23088      start.level = $autoint_0
+        NodeByLabelScan@neo4j              rows=11544      dbHits=11545      start:Leveled_Stage
+      EagerAggregation@neo4j             rows=3783       dbHits=639284     count(DISTINCT x.accId) AS reach
+        Filter@neo4j                       rows=319642     dbHits=639284     x:Leveled_Stage
+          VarLengthExpand(Pruning,BFS,All)@neo4j rows=319642     dbHits=379784     (start)-[:LIFT*..2]->(x) 
+            Argument@neo4j                     rows=3783       dbHits=0          start
+
+===== alpha leveled k<=3 =====
+MATCH (start:Leveled_Stage {level:-100}) CALL (start) { MATCH (start)-[:LIFT*1..3]->(x:Leveled_Stage) RETURN count(DISTINCT x.accId) AS reach } RETURN sum(reach) AS rows
+ProduceResults@neo4j               rows=1          dbHits=0          rows
+  EagerAggregation@neo4j             rows=1          dbHits=0          sum(reach) AS rows
+    Apply@neo4j                        rows=3783       dbHits=0          
+      Filter@neo4j                       rows=3783       dbHits=23088      start.level = $autoint_0
+        NodeByLabelScan@neo4j              rows=11544      dbHits=11545      start:Leveled_Stage
+      EagerAggregation@neo4j             rows=3783       dbHits=2378428    count(DISTINCT x.accId) AS reach
+        Filter@neo4j                       rows=1189214    dbHits=2378428    x:Leveled_Stage
+          VarLengthExpand(Pruning,BFS,All)@neo4j rows=1189214    dbHits=2273764    (start)-[:LIFT*..3]->(x) 
+            Argument@neo4j                     rows=3783       dbHits=0          start

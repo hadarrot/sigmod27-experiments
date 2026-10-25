@@ -1,0 +1,10 @@
+graph,approach,k,expand_operators_rows,total_db_hits,answer
+running,native,3,VarLengthExpand(All)=9,77,7
+running,allreduce,3,"Repeat(All, Trail)=7 Expand(All)=9",49,7
+running,leveled,3,"VarLengthExpand(Pruning,BFS,All)=7",74,7
+alpha,native,2,VarLengthExpand(All)=1280518,8947007,257647
+alpha,native,3,VarLengthExpand(All)=44108462,395674959,742636
+alpha,allreduce,2,"Repeat(All, Trail)=351815 Expand(All)=1280518",3296419,257647
+alpha,allreduce,3,"Repeat(All, Trail)=2363554 Expand(All)=18360915",41808320,742636
+alpha,leveled,2,"VarLengthExpand(Pruning,BFS,All)=319642",1692985,257647
+alpha,leveled,3,"VarLengthExpand(Pruning,BFS,All)=1189214",7065253,742636
