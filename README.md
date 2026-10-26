@@ -31,7 +31,8 @@ cap per build stage and per query.
   **calendar day** (unix time // 86400, 193 distinct values) as the ordered value.
 - **allReduce:** every E1 and E2 configuration re-run on Neo4j with Cypher 25's
   `allReduce()` as a further baseline (same answers and path-length semantics as Native),
-  plus `PROFILE` plans showing where it prunes.
+  plus `PROFILE` plans showing where it prunes, on Alpha and the running example
+  (`plans_full.txt`) and on OTC, CollegeMsg and one E1 graph per density (`plans_all_full.txt`).
 
 ## Repository contents
 

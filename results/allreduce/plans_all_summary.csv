@@ -1,0 +1,26 @@
+graph,approach,k,operators,total_db_hits,answer
+otc,native,2,VarLengthExpand(All)=2337450,16338321,450919
+otc,allreduce,2,"Repeat(All, Trail)=591532 pred_in_repeat=True Expand(All)=2337450",5905319,450919
+otc,allreduce,3,"Repeat(All, Trail)=4167724 pred_in_repeat=True Expand(All)=35070641",79080025,1355399
+otc,leveled,2,"VarLengthExpand(Pruning,BFS,All)=542480",2855360,450919
+otc,leveled,3,"VarLengthExpand(Pruning,BFS,All)=2123945",12549689,1355399
+collegemsg,native,2,VarLengthExpand(All)=9175748,64174200,248459
+collegemsg,allreduce,2,"Repeat(All, Trail)=3826386 pred_in_repeat=True Expand(All)=9175748",26067902,248459
+collegemsg,allreduce,3,"Repeat(All, Trail)=209094867 pred_in_repeat=True Expand(All)=619269026",1660557971,893807
+collegemsg,leveled,2,"VarLengthExpand(Pruning,BFS,All)=618529",3642310,248459
+collegemsg,leveled,3,"VarLengthExpand(Pruning,BFS,All)=4425961",33666392,893807
+E1 N=1e4 D=1,native,2,VarLengthExpand(All)=9998,109989,5010
+E1 N=1e4 D=1,allreduce,2,"Repeat(All, Trail)=5010 pred_in_repeat=True Expand(All)=20000",80021,5010
+E1 N=1e4 D=1,allreduce,3,"Repeat(All, Trail)=1675 pred_in_repeat=True Expand(All)=25010",88381,1675
+E1 N=1e4 D=1,leveled,2,VarLengthExpand(All)=5010,105031,5010
+E1 N=1e4 D=1,leveled,3,VarLengthExpand(All)=1675,105046,1675
+E1 N=1e4 D=5,native,2,VarLengthExpand(All)=249995,1869971,124885
+E1 N=1e4 D=5,allreduce,2,"Repeat(All, Trail)=124885 pred_in_repeat=True Expand(All)=300000",919771,124885
+E1 N=1e4 D=5,allreduce,3,"Repeat(All, Trail)=208026 pred_in_repeat=True Expand(All)=924425",2459788,208026
+E1 N=1e4 D=5,leveled,2,VarLengthExpand(All)=124885,664564,124885
+E1 N=1e4 D=5,leveled,3,VarLengthExpand(All)=208026,1163933,208026
+E1 N=1e4 D=10,native,2,VarLengthExpand(All)=999992,7219953,499215
+E1 N=1e4 D=10,allreduce,2,"Repeat(All, Trail)=499215 pred_in_repeat=True Expand(All)=1100000",3318431,499215
+E1 N=1e4 D=10,allreduce,3,"Repeat(All, Trail)=1659592 pred_in_repeat=True Expand(All)=6092150",16122700,1659592
+E1 N=1e4 D=10,leveled,2,VarLengthExpand(All)=499215,2037266,499215
+E1 N=1e4 D=10,leveled,3,VarLengthExpand(All)=1659592,6519087,1659592

@@ -10,3 +10,4 @@ for D in 1 5 10; do
 done
 AR_SUITE=e2 python3 run_allreduce.py --out "$OUT/e2_allreduce.csv"
 python3 profile_plans.py
+python3 profile_all.py
